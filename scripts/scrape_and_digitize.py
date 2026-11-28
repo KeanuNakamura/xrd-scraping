@@ -582,6 +582,14 @@ def _resolve_enrich_workers(workers: int | None = None) -> int:
     raw = os.environ.get("XRD_ENRICH_WORKERS")
     if raw and raw.strip().isdigit():
         return max(1, int(raw.strip()))
+    # Single shared GPU (e.g. local Qwen): keep enrichment serial by default.
+    try:
+        from figure_analysis.llm_backend import resolve_backend
+
+        if resolve_backend() == "qwen":
+            return 1
+    except Exception:
+        pass
     return DEFAULT_ENRICH_WORKERS
 
 

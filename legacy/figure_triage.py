@@ -617,18 +617,34 @@ def _openai_chat_json(
 
     Retries on HTTP 429 / 5xx with exponential backoff. Injected ``http_post``
     callables (tests) are not retried unless they raise/return those statuses.
+    Resolves Qwen vs OpenAI endpoints via ``figure_analysis.llm_backend``.
     """
-    key = _normalize_api_key(api_key or os.environ.get("OPENAI_API_KEY"))
+    from figure_analysis.llm_backend import (
+        inference_concurrency_semaphore,
+        resolve_chat_connection,
+        resolve_endpoint,
+        resolve_max_retries,
+    )
+
+    key_raw, url_base, model_name = resolve_chat_connection(
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+        purpose="triage",
+    )
+    key = _normalize_api_key(key_raw)
     if not key:
         raise RuntimeError(missing_key_message)
 
-    url_base = (base_url or os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL).rstrip(
-        "/"
-    )
-    model_name = model or os.environ.get("OPENAI_TRIAGE_MODEL") or DEFAULT_MODEL
+    endpoint = resolve_endpoint()
+    effective_timeout = float(timeout_s)
+    if timeout_s == 120.0:
+        effective_timeout = float(endpoint.timeout_s)
+    attempts = max(1, int(max_retries if max_retries != 3 else resolve_max_retries()))
+
     b64 = _encode_image_png_b64(image_bgr)
 
-    body = {
+    body: dict[str, Any] = {
         "model": model_name,
         "temperature": 0,
         "response_format": {"type": "json_object"},
@@ -646,65 +662,75 @@ def _openai_chat_json(
             },
         ],
     }
+    if endpoint.backend == "qwen":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
     post = http_post or requests.post
-    attempts = max(1, int(max_retries))
     last_exc: Exception | None = None
+    sem = inference_concurrency_semaphore()
 
     for attempt in range(attempts):
+        acquired = sem.acquire(timeout=effective_timeout + 30.0)
+        if not acquired:
+            raise RuntimeError(
+                "Timed out waiting for an LLM concurrency slot during triage/classify"
+            )
         try:
-            response = post(
-                f"{url_base}/chat/completions",
-                headers=headers,
-                json=body,
-                timeout=timeout_s,
-            )
-        except (requests.Timeout, requests.ConnectionError) as exc:
-            last_exc = exc
-            if attempt + 1 >= attempts:
-                raise
-            wait_s = _retry_wait_seconds(attempt)
-            LOGGER.warning(
-                "OpenAI connection error (attempt %d/%d); retry in %.1fs: %s",
-                attempt + 1,
-                attempts,
-                wait_s,
-                exc,
-            )
-            time.sleep(wait_s)
-            continue
+            try:
+                response = post(
+                    f"{url_base}/chat/completions",
+                    headers=headers,
+                    json=body,
+                    timeout=effective_timeout,
+                )
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                last_exc = exc
+                if attempt + 1 >= attempts:
+                    raise
+                wait_s = _retry_wait_seconds(attempt)
+                LOGGER.warning(
+                    "LLM connection error (attempt %d/%d); retry in %.1fs: %s",
+                    attempt + 1,
+                    attempts,
+                    wait_s,
+                    exc,
+                )
+                time.sleep(wait_s)
+                continue
 
-        status = int(getattr(response, "status_code", 0) or 0)
-        if status in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
-            wait_s = _retry_wait_seconds(
-                attempt, retry_after=_response_retry_after_s(response)
-            )
-            LOGGER.warning(
-                "OpenAI HTTP %s (attempt %d/%d); retry in %.1fs",
-                status,
-                attempt + 1,
-                attempts,
-                wait_s,
-            )
-            time.sleep(wait_s)
-            continue
+            status = int(getattr(response, "status_code", 0) or 0)
+            if status in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
+                wait_s = _retry_wait_seconds(
+                    attempt, retry_after=_response_retry_after_s(response)
+                )
+                LOGGER.warning(
+                    "LLM HTTP %s (attempt %d/%d); retry in %.1fs",
+                    status,
+                    attempt + 1,
+                    attempts,
+                    wait_s,
+                )
+                time.sleep(wait_s)
+                continue
 
-        response.raise_for_status()
-        data = response.json()
-        try:
-            content = data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise ValueError(f"Unexpected OpenAI response shape: {data!r}") from exc
-        if not isinstance(content, str):
-            raise ValueError("OpenAI message content must be a string")
-        return _parse_json_content(content)
+            response.raise_for_status()
+            data = response.json()
+            try:
+                content = data["choices"][0]["message"]["content"]
+            except (KeyError, IndexError, TypeError) as exc:
+                raise ValueError(f"Unexpected LLM response shape: {data!r}") from exc
+            if not isinstance(content, str):
+                raise ValueError("LLM message content must be a string")
+            return _parse_json_content(content)
+        finally:
+            sem.release()
 
     if last_exc is not None:
         raise last_exc
-    raise RuntimeError("OpenAI request failed after retries")
+    raise RuntimeError("LLM request failed after retries")
 
 
 def _prepare_classify_image(
@@ -759,7 +785,11 @@ def call_openai_xrd_classify(
     metrics: Any | None = None,
 ) -> XrdClassifyResult:
     """Call an OpenAI-compatible vision endpoint for XRD vs non-XRD classification."""
-    model_name = model or os.environ.get("OPENAI_TRIAGE_MODEL") or DEFAULT_MODEL
+    from figure_analysis.llm_backend import resolve_chat_connection
+
+    _, _, model_name = resolve_chat_connection(
+        api_key=api_key, base_url=base_url, model=model, purpose="triage"
+    )
     vision_bgr = _prepare_classify_image(image_bgr, max_side=max_side)
     cache_on = _effective_use_cache(use_cache, http_post=http_post)
     # Hash the (possibly downscaled) pixels so cache keys match the API input.
@@ -836,7 +866,11 @@ def call_openai_triage(
     metrics: Any | None = None,
 ) -> FigureTriageResult:
     """Call an OpenAI-compatible vision endpoint for figure triage."""
-    model_name = model or os.environ.get("OPENAI_TRIAGE_MODEL") or DEFAULT_MODEL
+    from figure_analysis.llm_backend import resolve_chat_connection
+
+    _, _, model_name = resolve_chat_connection(
+        api_key=api_key, base_url=base_url, model=model, purpose="triage"
+    )
     cache_on = _effective_use_cache(use_cache, http_post=http_post)
     # Triage keeps full resolution for layout / label reading quality.
     cache_path = _vision_disk_cache_path(
@@ -936,7 +970,11 @@ def call_openai_classify_and_triage(
     metrics: Any | None = None,
 ) -> tuple[XrdClassifyResult, FigureTriageResult]:
     """Single vision call returning XRD classification + digitization triage."""
-    model_name = model or os.environ.get("OPENAI_TRIAGE_MODEL") or DEFAULT_MODEL
+    from figure_analysis.llm_backend import resolve_chat_connection
+
+    _, _, model_name = resolve_chat_connection(
+        api_key=api_key, base_url=base_url, model=model, purpose="triage"
+    )
     vision_bgr = _prepare_classify_image(image_bgr, max_side=max_side)
     cache_on = _effective_use_cache(use_cache, http_post=http_post)
     cache_path = _vision_disk_cache_path(

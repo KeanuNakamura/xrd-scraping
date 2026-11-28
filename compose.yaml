@@ -3,10 +3,21 @@
 #
 # Prerequisites:
 #   - Docker Desktop (or Docker Engine + Compose plugin)
-#   - export OPENAI_API_KEY=sk-...
+#   - For OpenAI: export OPENAI_API_KEY=sk-...
+#   - For local Qwen (SSH tunnel on host): see docs/QWEN_DGX_SPARK.md
 #   - Put PDFs in ./papers/ (create the folder if needed)
 #
-# Run:
+# Run (OpenAI):
+#   export LLM_BACKEND=openai
+#   export OPENAI_API_KEY=sk-...
+#   docker compose up -d grobid
+#   docker compose run --rm xrd
+#
+# Run (local Qwen via host SSH tunnel on port 8000):
+#   export LLM_BACKEND=qwen
+#   export QWEN_BASE_URL=http://host.docker.internal:8000/v1
+#   export QWEN_MODEL=Qwen/Qwen3.5-27B
+#   export QWEN_API_KEY=EMPTY
 #   docker compose up -d grobid
 #   docker compose run --rm xrd
 #
@@ -38,8 +49,25 @@ services:
     depends_on:
       grobid:
         condition: service_healthy
+    # host.docker.internal lets the container reach an SSH tunnel on the host
+    # (Docker Desktop). On Linux Engine, extra_hosts maps it to the host gateway.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in your environment before running}
+      LLM_BACKEND: ${LLM_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_ANALYSIS_MODEL: ${OPENAI_ANALYSIS_MODEL:-}
+      OPENAI_TRIAGE_MODEL: ${OPENAI_TRIAGE_MODEL:-}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-http://host.docker.internal:8000/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-Qwen/Qwen3.5-27B}
+      QWEN_API_KEY: ${QWEN_API_KEY:-EMPTY}
+      QWEN_TRIAGE_MODEL: ${QWEN_TRIAGE_MODEL:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-300}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+      LLM_MAX_CONCURRENCY: ${LLM_MAX_CONCURRENCY:-1}
+      XRD_ENRICH_WORKERS: ${XRD_ENRICH_WORKERS:-}
     volumes:
       - ./papers:/app/papers:ro
       - ./results:/app/results

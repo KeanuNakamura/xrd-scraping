@@ -1,4 +1,12 @@
-"""Robust OpenAI Responses API client with caching and structured outputs."""
+"""Robust vision client with caching and structured JSON outputs.
+
+Supports:
+- OpenAI Responses API with strict JSON schema (legacy default)
+- OpenAI-compatible Chat Completions (local Qwen / vLLM and compatible proxies)
+
+Pipeline stages call ``analyze_structured``; response parsing and Pydantic
+validation stay identical regardless of backend.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +15,7 @@ import copy
 import io
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -24,6 +33,7 @@ from tenacity import (
 )
 
 from figure_analysis.config import Config
+from figure_analysis.llm_backend import inference_concurrency_semaphore
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +52,33 @@ def _is_rate_limit_error(exc: BaseException) -> bool:
     return status == 429
 
 
+def _strip_json_fence(text: str) -> str:
+    text = text.strip()
+    fence = re.match(
+        r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.DOTALL | re.IGNORECASE
+    )
+    if fence:
+        return fence.group(1).strip()
+    return text
+
+
+def _parse_json_text(text: str) -> dict[str, Any]:
+    cleaned = _strip_json_fence(text)
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        data = json.loads(cleaned[start : end + 1])
+    if not isinstance(data, dict):
+        raise OpenAIClientError("Structured response JSON must be an object")
+    return data
+
+
 class OpenAIVisionClient:
-    """Thin wrapper around the OpenAI Responses API for vision + JSON schema."""
+    """Thin wrapper around OpenAI-compatible vision APIs for structured JSON."""
 
     def __init__(self, config: Config):
         self.config = config
@@ -60,14 +95,28 @@ class OpenAIVisionClient:
                     self.config.require_api_key()
                     from openai import OpenAI
 
-                    self._client = OpenAI(
-                        api_key=self.config.openai_api_key,
-                        timeout=self.config.request_timeout_s,
+                    kwargs: dict[str, Any] = {
+                        "api_key": self.config.openai_api_key,
+                        "timeout": self.config.request_timeout_s,
+                    }
+                    base_url = getattr(self.config, "base_url", None)
+                    if base_url:
+                        kwargs["base_url"] = base_url
+                    self._client = OpenAI(**kwargs)
+                    logger.info(
+                        "LLM client ready backend=%s model=%s base_url=%s api_style=%s",
+                        getattr(self.config, "backend", "openai"),
+                        self.config.model,
+                        base_url or "default",
+                        getattr(self.config, "api_style", "responses"),
                     )
         return self._client
 
     def _cache_path(self, key: str) -> Path:
-        d = self.config.cache_dir / key
+        # Namespace by backend + model so OpenAI and Qwen caches never collide.
+        backend = str(getattr(self.config, "backend", "openai") or "openai")
+        safe_model = re.sub(r"[^\w.-]+", "_", str(self.config.model)).strip("_") or "model"
+        d = self.config.cache_dir / backend / safe_model / key
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -162,6 +211,11 @@ class OpenAIVisionClient:
             system=system,
         )
 
+    def _uses_chat_completions(self) -> bool:
+        style = getattr(self.config, "api_style", "responses")
+        backend = getattr(self.config, "backend", "openai")
+        return style == "chat_completions" or backend == "qwen"
+
     @retry(
         reraise=True,
         stop=stop_after_attempt(4),
@@ -172,6 +226,38 @@ class OpenAIVisionClient:
         ),
     )
     def _call_with_retries(
+        self,
+        *,
+        prompt: str,
+        schema_model: Type[BaseModel],
+        images: list[np.ndarray | Path | str],
+        system: str | None,
+    ) -> dict[str, Any]:
+        sem = inference_concurrency_semaphore()
+        acquired = sem.acquire(timeout=float(self.config.request_timeout_s) + 30.0)
+        if not acquired:
+            raise OpenAIClientError(
+                "Timed out waiting for an LLM concurrency slot "
+                f"(LLM_MAX_CONCURRENCY={getattr(self.config, 'max_concurrency', '?')})"
+            )
+        try:
+            if self._uses_chat_completions():
+                return self._call_chat_completions(
+                    prompt=prompt,
+                    schema_model=schema_model,
+                    images=images,
+                    system=system,
+                )
+            return self._call_openai_responses(
+                prompt=prompt,
+                schema_model=schema_model,
+                images=images,
+                system=system,
+            )
+        finally:
+            sem.release()
+
+    def _call_openai_responses(
         self,
         *,
         prompt: str,
@@ -244,12 +330,125 @@ class OpenAIVisionClient:
                 raise OpenAIClientError(str(exc2)) from exc2
 
         elapsed = time.time() - t0
-        logger.info("OpenAI call #%d completed in %.1fs", call_no, elapsed)
+        logger.info(
+            "LLM Responses call #%d completed in %.1fs (model=%s)",
+            call_no,
+            elapsed,
+            self.config.model,
+        )
         text = _extract_output_text(response)
         try:
-            return json.loads(text)
-        except json.JSONDecodeError as exc:
+            return _parse_json_text(text)
+        except (json.JSONDecodeError, OpenAIClientError) as exc:
             raise OpenAIClientError(f"Non-JSON response: {text[:500]}") from exc
+
+    def _call_chat_completions(
+        self,
+        *,
+        prompt: str,
+        schema_model: Type[BaseModel],
+        images: list[np.ndarray | Path | str],
+        system: str | None,
+    ) -> dict[str, Any]:
+        """Chat Completions path used by Qwen/vLLM and OpenAI-compatible proxies.
+
+        Preserves the same prompts and Pydantic schemas. Structured output is
+        requested via response_format=json_object; the schema is embedded in the
+        system prompt so local servers without OpenAI strict mode still comply.
+        """
+        client = self._get_client()
+        schema = schema_model.model_json_schema()
+        schema_text = json.dumps(to_openai_strict_schema(schema), indent=2)
+
+        sys_parts: list[str] = []
+        if system:
+            sys_parts.append(system.rstrip())
+        sys_parts.append(
+            "Respond with a single JSON object only — no markdown fences, "
+            "no commentary. The JSON must match this schema:\n"
+            f"{schema_text}"
+        )
+        system_text = "\n\n".join(sys_parts)
+
+        user_text = prompt
+        if "json" not in user_text.lower():
+            user_text = user_text.rstrip() + "\n\nRespond with JSON only."
+
+        user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
+        for img in images:
+            b64 = self.encode_image(img)
+            user_content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{b64}"},
+                }
+            )
+
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": user_content},
+        ]
+
+        with self._stats_lock:
+            self.api_calls += 1
+            call_no = self.api_calls
+        t0 = time.time()
+        temperature = float(getattr(self.config, "temperature", 0.0))
+
+        create_kwargs: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "temperature": temperature,
+            "response_format": {"type": "json_object"},
+        }
+        # Qwen3.5 may emit chain-of-thought unless thinking is disabled.
+        if getattr(self.config, "backend", None) == "qwen":
+            create_kwargs["extra_body"] = {
+                "chat_template_kwargs": {"enable_thinking": False}
+            }
+
+        try:
+            response = client.chat.completions.create(**create_kwargs)
+        except Exception as exc:
+            if _is_rate_limit_error(exc):
+                raise OpenAIClientError(str(exc)) from exc
+            # Some servers reject response_format; retry without it.
+            logger.warning(
+                "Chat Completions with response_format failed (%s); retrying plain JSON prompt",
+                exc,
+            )
+            create_kwargs.pop("response_format", None)
+            try:
+                response = client.chat.completions.create(**create_kwargs)
+            except Exception as exc2:
+                raise OpenAIClientError(str(exc2)) from exc2
+
+        elapsed = time.time() - t0
+        usage = getattr(response, "usage", None)
+        usage_note = ""
+        if usage is not None:
+            usage_note = (
+                f" tokens_in={getattr(usage, 'prompt_tokens', '?')}"
+                f" tokens_out={getattr(usage, 'completion_tokens', '?')}"
+            )
+        logger.info(
+            "LLM Chat Completions call #%d completed in %.1fs (model=%s)%s",
+            call_no,
+            elapsed,
+            self.config.model,
+            usage_note,
+        )
+
+        try:
+            text = response.choices[0].message.content or ""
+        except (AttributeError, IndexError, TypeError) as exc:
+            raise OpenAIClientError(f"Unexpected chat response shape: {response!r}") from exc
+        if not str(text).strip():
+            raise OpenAIClientError("Empty response from chat completions endpoint")
+        try:
+            return _parse_json_text(str(text))
+        except (json.JSONDecodeError, OpenAIClientError) as exc:
+            raise OpenAIClientError(f"Non-JSON response: {str(text)[:500]}") from exc
 
 
 def _extract_output_text(response: Any) -> str:

@@ -13,6 +13,7 @@ from figure_analysis.config import (
     resolve_analysis_model,
     resolve_triage_model,
 )
+from figure_analysis.llm_backend import resolve_backend, resolve_endpoint
 from figure_analysis.prompts import compact_paper_payload_for_analysis
 from figure_analysis.schemas import (
     EvidenceCitation,
@@ -34,5 +35,7 @@ __all__ = [
     "analyze_paper",
     "compact_paper_payload_for_analysis",
     "resolve_analysis_model",
+    "resolve_backend",
+    "resolve_endpoint",
     "resolve_triage_model",
 ]

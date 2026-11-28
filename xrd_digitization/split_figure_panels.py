@@ -130,17 +130,31 @@ def call_openai_panel_locator(
     http_post: HttpPost | None = None,
 ) -> list[PlotPanel]:
     """Vision fallback: return panel bboxes from an OpenAI-compatible API."""
-    key = _normalize_api_key(api_key or os.environ.get("OPENAI_API_KEY"))
-    if not key and http_post is None:
-        raise RuntimeError("Missing OPENAI_API_KEY for panel locator")
-    key = key or "test-key"
+    from figure_analysis.llm_backend import (
+        inference_concurrency_semaphore,
+        resolve_chat_connection,
+        resolve_endpoint,
+    )
 
-    url_base = (base_url or os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
-    model_name = model or os.environ.get("OPENAI_TRIAGE_MODEL") or DEFAULT_MODEL
+    key_raw, url_base, model_name = resolve_chat_connection(
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+        purpose="triage",
+    )
+    key = _normalize_api_key(key_raw)
+    if not key and http_post is None:
+        raise RuntimeError("Missing OPENAI_API_KEY / QWEN_API_KEY for panel locator")
+    key = key or "test-key"
+    endpoint = resolve_endpoint()
+    effective_timeout = float(timeout_s)
+    if timeout_s == 120.0:
+        effective_timeout = float(endpoint.timeout_s)
+
     b64 = _encode_image_png_b64(image_bgr)
     height, width = image_bgr.shape[:2]
 
-    body = {
+    body: dict[str, Any] = {
         "model": model_name,
         "temperature": 0,
         "response_format": {"type": "json_object"},
@@ -157,19 +171,28 @@ def call_openai_panel_locator(
             }
         ],
     }
+    if endpoint.backend == "qwen":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
     post = http_post or requests.post
-    response = post(
-        f"{url_base}/chat/completions",
-        headers=headers,
-        json=body,
-        timeout=timeout_s,
-    )
-    response.raise_for_status()
-    data = response.json()
+    sem = inference_concurrency_semaphore()
+    acquired = sem.acquire(timeout=effective_timeout + 30.0)
+    if not acquired:
+        raise RuntimeError("Timed out waiting for an LLM concurrency slot (panel locator)")
+    try:
+        response = post(
+            f"{url_base}/chat/completions",
+            headers=headers,
+            json=body,
+            timeout=effective_timeout,
+        )
+        response.raise_for_status()
+        data = response.json()
+    finally:
+        sem.release()
     try:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:

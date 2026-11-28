@@ -48,11 +48,26 @@ curl http://localhost:8070/api/isalive
 
 `docker compose run --rm xrd` also waits until GROBID is healthy before starting.
 
-### 4. Set your OpenAI API key
+### 4. Configure the vision LLM backend
+
+**OpenAI (default):**
 
 ```bash
-export OPENAI_API_KEY=sk-... 
+export LLM_BACKEND=openai
+export OPENAI_API_KEY=sk-...
 ```
+
+**Local Qwen3.5-27B** (DGX Spark via SSH tunnel — see [`docs/QWEN_DGX_SPARK.md`](docs/QWEN_DGX_SPARK.md)):
+
+```bash
+export LLM_BACKEND=qwen
+export QWEN_BASE_URL=http://127.0.0.1:8000/v1          # host
+# export QWEN_BASE_URL=http://host.docker.internal:8000/v1  # Docker Compose
+export QWEN_MODEL=Qwen/Qwen3.5-27B
+export QWEN_API_KEY=EMPTY
+```
+
+Schemas, prompts, and outputs are identical for both backends; only the inference endpoint changes.
 
 ### 5. Process PDFs
 

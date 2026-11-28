@@ -57,9 +57,16 @@ def _http_json(payload: dict):
 class ModelConfigTests(unittest.TestCase):
     def test_defaults_split_by_task(self) -> None:
         with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("OPENAI_MODEL", None)
-            os.environ.pop("OPENAI_ANALYSIS_MODEL", None)
-            os.environ.pop("OPENAI_TRIAGE_MODEL", None)
+            for key in (
+                "OPENAI_MODEL",
+                "OPENAI_ANALYSIS_MODEL",
+                "OPENAI_TRIAGE_MODEL",
+                "LLM_BACKEND",
+                "QWEN_BASE_URL",
+                "QWEN_MODEL",
+                "QWEN_TRIAGE_MODEL",
+            ):
+                os.environ.pop(key, None)
             self.assertEqual(resolve_analysis_model(None), DEFAULT_ANALYSIS_MODEL)
             self.assertEqual(resolve_triage_model(None), DEFAULT_TRIAGE_MODEL)
 
@@ -67,11 +74,14 @@ class ModelConfigTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
+                "LLM_BACKEND": "openai",
                 "OPENAI_ANALYSIS_MODEL": "gpt-4.1",
                 "OPENAI_TRIAGE_MODEL": "gpt-4.1-mini",
             },
             clear=False,
         ):
+            os.environ.pop("QWEN_BASE_URL", None)
+            os.environ.pop("QWEN_MODEL", None)
             self.assertEqual(resolve_analysis_model("gpt-5"), "gpt-5")
             self.assertEqual(resolve_triage_model(None), "gpt-4.1-mini")
 
