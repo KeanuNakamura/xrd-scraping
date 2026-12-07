@@ -75,5 +75,46 @@ class RealManifestTests(unittest.TestCase):
                          ["paperA__fig_1"])
 
 
+class CompareResultsTests(unittest.TestCase):
+    def _tree(self, root: Path, figs: list[dict], metrics: dict) -> Path:
+        paper = root / "paperA"
+        paper.mkdir(parents=True)
+        (paper / "paperA.figure_analysis.json").write_text(json.dumps({"figures": figs}))
+        (paper / "digitization_manifest.json").write_text(
+            json.dumps({"enrichment_metrics": metrics}))
+        return root
+
+    def test_agreement_and_metrics(self):
+        from benchmarks import compare_results
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            xrd = {"sample": "X", "curves": [{"condition": "A", "peak_positions": [30.0, 40.0]}],
+                   "composition": [], "space_group": []}
+            ref = self._tree(t / "ref", [
+                {"figure": 1, "figure_path": "xrd_figures/f1.png", "is_xrd": True, "analysis": xrd},
+                {"figure": 2, "figure_path": "non_xrd_figures/f2.png", "is_xrd": False,
+                 "analysis": None},
+            ], {"wall_seconds": 100, "analyze_api_calls": 1, "classify_api_calls": 2,
+                "tokens": {"analyze": {"completion_tokens": 900}}})
+            cand_xrd = json.loads(json.dumps(xrd))
+            cand_xrd["curves"][0]["peak_positions"] = [30.1]
+            cand = self._tree(t / "cand", [
+                {"figure": 1, "figure_path": "xrd_figures/f1.png", "is_xrd": True,
+                 "analysis": cand_xrd},
+                {"figure": 2, "figure_path": "non_xrd_figures/f2.png", "is_xrd": True,
+                 "analysis": xrd},
+            ], {"wall_seconds": 40, "analyze_api_calls": 2, "classify_api_calls": 0,
+                "tokens": {"analyze": {"completion_tokens": 300}}})
+            out = compare_results.compare(ref, cand)["summary"]
+        self.assertEqual(out["figures_compared"], 2)
+        self.assertEqual(out["is_xrd_agreement"], 0.5)
+        self.assertEqual(out["xrd_both"], 1)
+        self.assertAlmostEqual(out["peak_f1_mean"], 2 / 3, places=3)
+        self.assertEqual(out["reference_enrichment_metrics"]["wall_seconds"], 100)
+        self.assertEqual(
+            out["candidate_enrichment_metrics"]["tokens"]["analyze"]["completion_tokens"], 300)
+
+
 if __name__ == "__main__":
     unittest.main()

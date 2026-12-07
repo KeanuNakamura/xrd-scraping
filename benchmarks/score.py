@@ -298,11 +298,20 @@ def aggregate(scores: list[dict[str, Any]], tolerances: Iterable[float] = DEFAUL
 
 
 def agreement(candidate: dict | None, reference: dict | None, tol: float = PRIMARY_TOLERANCE) -> dict[str, Any]:
-    """How closely ``candidate`` reproduces ``reference`` (e.g. baseline output)."""
-    if not reference and not candidate:
-        return {"is_xrd_agree": True}
-    if not reference or not candidate:
+    """How closely ``candidate`` reproduces ``reference`` (e.g. baseline output).
+
+    ``None`` means "no detailed analysis" (the classify gate rejected the
+    figure) and is treated as a non-XRD answer.
+    """
+    def _is_xrd(a: dict | None) -> bool:
+        # Dataset-format analyses omit is_xrd: a dict means XRD, None means not.
+        return a is not None and bool(a.get("is_xrd", True))
+
+    ref_xrd, cand_xrd = _is_xrd(reference), _is_xrd(candidate)
+    if ref_xrd != cand_xrd:
         return {"is_xrd_agree": False}
+    if not ref_xrd:
+        return {"is_xrd_agree": True}
     ref_curves = [
         {"label": c.get("condition"), "peaks_significant": c.get("peak_positions") or [],
          "peaks_all": c.get("peak_positions") or [], "phases": c.get("phases") or [],
