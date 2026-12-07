@@ -28,3 +28,7 @@ AtomisticSkills/
 graphify-out/
 .claude/
 .cursor/
+
+# Real-figure benchmark datasets (publisher crops, human labels): local only
+benchmarks/datasets/real/*
+!benchmarks/datasets/real/README.md
