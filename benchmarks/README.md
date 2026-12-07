@@ -64,6 +64,12 @@ LLM_BACKEND=qwen QWEN_BASE_URL=http://127.0.0.1:8011/v1 QWEN_MODEL=mock QWEN_API
 
 `pytest tests/integration` runs the same thing in seconds.
 
+Simulated timings are only meaningful with `--time-scale` ≥ 0.002. The
+server's scheduler tick is 4 ms of real time, i.e. `0.004 / time_scale`
+simulated seconds, so very small scales (as used by the fast tests) make
+latency/TTFT/decode-rate columns coarse and noisy. Token counts and request
+counts are exact at any scale.
+
 ## Archived results in `results/`
 
 | dir | kind |
