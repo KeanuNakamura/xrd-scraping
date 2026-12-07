@@ -1,0 +1,710 @@
+{
+  "runs": [
+    {
+      "config": "baseline",
+      "profile": "baseline",
+      "overrides": {},
+      "concurrency": 1,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 1312.1423721313477,
+      "figures_per_hour": 35.66686130559256,
+      "requests": {
+        "analyze": 10,
+        "classify": 13,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 72.17500000000001,
+        "p90": 122.32,
+        "max": 124.75,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 77.07929611206055,
+        "p90": 155.18527030944827
+      },
+      "analyze_prompt_tokens": {
+        "sum": 40366,
+        "mean": 4036.6,
+        "median": 4106.5
+      },
+      "analyze_completion_tokens": {
+        "sum": 2661,
+        "mean": 266.1,
+        "median": 229.5
+      },
+      "classify_prompt_tokens": {
+        "sum": 14450,
+        "mean": 1111.5384615384614,
+        "median": 1168
+      },
+      "classify_completion_tokens": {
+        "sum": 425,
+        "mean": 32.69230769230769,
+        "median": 32
+      },
+      "decode_tokens_per_s_median": 3.8971228652472254,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    },
+    {
+      "config": "baseline",
+      "profile": "baseline",
+      "overrides": {},
+      "concurrency": 4,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 362.68138885498047,
+      "figures_per_hour": 129.03887940804472,
+      "requests": {
+        "analyze": 10,
+        "classify": 13,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 78.6,
+        "p90": 127.37499999999999,
+        "max": 155.5,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 110.39602756500244,
+        "p90": 160.97831726074222
+      },
+      "analyze_prompt_tokens": {
+        "sum": 40366,
+        "mean": 4036.6,
+        "median": 4106.5
+      },
+      "analyze_completion_tokens": {
+        "sum": 2661,
+        "mean": 266.1,
+        "median": 229.5
+      },
+      "classify_prompt_tokens": {
+        "sum": 14450,
+        "mean": 1111.5384615384614,
+        "median": 1168
+      },
+      "classify_completion_tokens": {
+        "sum": 425,
+        "mean": 32.69230769230769,
+        "median": 32
+      },
+      "decode_tokens_per_s_median": 3.082361719988807,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    },
+    {
+      "config": "baseline",
+      "profile": "baseline",
+      "overrides": {},
+      "concurrency": 8,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 250.3683567047119,
+      "figures_per_hour": 186.924580310269,
+      "requests": {
+        "analyze": 10,
+        "classify": 13,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 90.69999999999999,
+        "p90": 141.355,
+        "max": 176.5,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 134.92941856384277,
+        "p90": 182.0014238357544
+      },
+      "analyze_prompt_tokens": {
+        "sum": 40366,
+        "mean": 4036.6,
+        "median": 4106.5
+      },
+      "analyze_completion_tokens": {
+        "sum": 2661,
+        "mean": 266.1,
+        "median": 229.5
+      },
+      "classify_prompt_tokens": {
+        "sum": 14450,
+        "mean": 1111.5384615384614,
+        "median": 1168
+      },
+      "classify_completion_tokens": {
+        "sum": 425,
+        "mean": 32.69230769230769,
+        "median": 32
+      },
+      "decode_tokens_per_s_median": 2.618882585658322,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    },
+    {
+      "config": "optimized",
+      "profile": "optimized",
+      "overrides": {},
+      "concurrency": 1,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 588.1011486053467,
+      "figures_per_hour": 79.57814758733923,
+      "requests": {
+        "analyze": 10,
+        "classify": 3,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 37.675,
+        "p90": 46.94,
+        "max": 52.25,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 45.92585563659668,
+        "p90": 59.918951988220215
+      },
+      "analyze_prompt_tokens": {
+        "sum": 13046,
+        "mean": 1304.6,
+        "median": 1367.0
+      },
+      "analyze_completion_tokens": {
+        "sum": 590,
+        "mean": 59,
+        "median": 51.0
+      },
+      "classify_prompt_tokens": {
+        "sum": 2887,
+        "mean": 962.3333333333334,
+        "median": 961
+      },
+      "classify_completion_tokens": {
+        "sum": 30,
+        "mean": 10,
+        "median": 10
+      },
+      "decode_tokens_per_s_median": 1.6017379852861091,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    },
+    {
+      "config": "optimized",
+      "profile": "optimized",
+      "overrides": {},
+      "concurrency": 4,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 152.32300758361816,
+      "figures_per_hour": 307.2418326188117,
+      "requests": {
+        "analyze": 10,
+        "classify": 3,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 35.75,
+        "p90": 46.4,
+        "max": 50.0,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 49.93772506713867,
+        "p90": 63.28437328338623
+      },
+      "analyze_prompt_tokens": {
+        "sum": 13046,
+        "mean": 1304.6,
+        "median": 1367.0
+      },
+      "analyze_completion_tokens": {
+        "sum": 590,
+        "mean": 59,
+        "median": 51.0
+      },
+      "classify_prompt_tokens": {
+        "sum": 2887,
+        "mean": 962.3333333333334,
+        "median": 961
+      },
+      "classify_completion_tokens": {
+        "sum": 30,
+        "mean": 10,
+        "median": 10
+      },
+      "decode_tokens_per_s_median": 1.7695652173913043,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    },
+    {
+      "config": "optimized",
+      "profile": "optimized",
+      "overrides": {},
+      "concurrency": 8,
+      "trial": 0,
+      "cache": "cold",
+      "figures": 13,
+      "failed_figures": 0,
+      "wall_s": 118.20554733276367,
+      "figures_per_hour": 395.9205050525424,
+      "requests": {
+        "analyze": 10,
+        "classify": 3,
+        "failed": 0,
+        "retries": 0,
+        "truncated": 0
+      },
+      "analyze_latency_s": {
+        "median": 35.275,
+        "p90": 46.36,
+        "max": 53.199999999999996,
+        "n": 10
+      },
+      "figure_wall_s": {
+        "median": 65.47975540161133,
+        "p90": 86.73841953277588
+      },
+      "analyze_prompt_tokens": {
+        "sum": 13046,
+        "mean": 1304.6,
+        "median": 1367.0
+      },
+      "analyze_completion_tokens": {
+        "sum": 590,
+        "mean": 59,
+        "median": 51.0
+      },
+      "classify_prompt_tokens": {
+        "sum": 2887,
+        "mean": 962.3333333333334,
+        "median": 961
+      },
+      "classify_completion_tokens": {
+        "sum": 30,
+        "mean": 10,
+        "median": 10
+      },
+      "decode_tokens_per_s_median": 1.9242960342031552,
+      "ttft_s_median": null,
+      "cache_hits": 0,
+      "truncations": 0,
+      "repairs": 0,
+      "schema_problem_figures": 0,
+      "accuracy": {
+        "figures": 13,
+        "is_xrd_accuracy": 1.0,
+        "xrd_recall": 1.0,
+        "non_xrd_false_positive_rate": 0.0,
+        "curve_count_accuracy": 1.0,
+        "curve_label_accuracy": 1.0,
+        "peaks@0.25": {
+          "precision": 0.9130434782608695,
+          "recall": 0.8974358974358975,
+          "f1": 0.9051724137931034,
+          "tp": 105,
+          "fp": 10,
+          "fn": 12,
+          "mae_deg": 0.10285714285714304
+        },
+        "peaks@0.5": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "peaks@1.0": {
+          "precision": 1.0,
+          "recall": 0.9829059829059829,
+          "f1": 0.9913793103448275,
+          "tp": 115,
+          "fp": 0,
+          "fn": 2,
+          "mae_deg": 0.12347826086956555
+        },
+        "composition": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 9,
+          "fp": 0,
+          "fn": 0
+        },
+        "space_group": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "phases": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "hallucinated_literature_fields": 0,
+        "reference_counted_as_curve": 0
+      }
+    }
+  ],
+  "agreement_vs_baseline": {
+    "optimized": {
+      "figures": 13,
+      "is_xrd_agree": 13,
+      "peak_tp": 0,
+      "peak_fp": 0,
+      "peak_fn": 0,
+      "peak_f1_mean": 1.0
+    }
+  }
+}

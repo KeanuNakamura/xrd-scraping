@@ -1,0 +1,62 @@
+{
+  "started_utc": "20261207T081323Z",
+  "simulated": true,
+  "time_scale": 0.002,
+  "git_commit": "b3e9c82196799bb4fd9bc8227d1b6b3b5fd53950",
+  "dataset": "synthetic",
+  "dataset_version": "syn-v1",
+  "ground_truth_kind": "exact_by_construction",
+  "figures": 13,
+  "endpoint": {
+    "backend": "qwen",
+    "base_url": "http://127.0.0.1:8011/v1",
+    "analysis_model": "mock",
+    "triage_model": "mock",
+    "api_style": "chat_completions",
+    "timeout_s": 300.0
+  },
+  "experiments": [
+    {
+      "name": "baseline",
+      "profile": "baseline",
+      "overrides": {},
+      "env": {}
+    },
+    {
+      "name": "optimized",
+      "profile": "optimized",
+      "overrides": {},
+      "env": {}
+    }
+  ],
+  "concurrency": [
+    1,
+    4,
+    8
+  ],
+  "trials": 1,
+  "stream": false,
+  "offline_tokenizer": "heuristic:chars/3.6",
+  "host": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v1300-x86_64-with-glibc2.39",
+    "cpus": 4
+  },
+  "mock_config": {
+    "perf": {
+      "prefill_tps": 2500.0,
+      "decode_tps": 4.3,
+      "batch_alpha": 0.08,
+      "max_num_seqs": 16,
+      "time_scale": 0.002,
+      "tick_s": 0.004
+    },
+    "oracle": {
+      "peak_jitter_deg": 0.15,
+      "seed": 0,
+      "classify_reason": "Plot of intensity versus 2\u03b8 with sharp diffraction peaks."
+    },
+    "tokenizer": "heuristic:chars/3.6",
+    "simulated": true
+  }
+}

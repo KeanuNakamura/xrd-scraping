@@ -360,7 +360,11 @@ def write_summary_md(path: Path, env: dict, runs: list[dict], agree: dict) -> No
             str(r["requests"]["analyze"] + r["requests"]["classify"]),
             str(r["requests"]["truncated"]), str(r["failed_figures"]),
         ]) + " |")
-    lines += ["", "## Scientific accuracy vs ground truth (trial 0, cold)", "",
+    lines += ["", "`out tok`/`in tok` are per analysis request; `dec tok/s` is the median over "
+              "analysis requests of (completion−1)/(latency−TTFT) when streamed (`--stream`), "
+              "otherwise completion/latency (includes prefill and queueing, so it understates "
+              "decode speed for short outputs).",
+              "", "## Scientific accuracy vs ground truth (trial 0, cold)", "",
               "| config | conc | is_xrd acc | curve count acc | label acc | peak P@0.5 | R@0.5 | F1@0.5 | F1@0.25 | MAE ° | comp F1 | SG F1 | phase F1 | halluc. lit |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in runs:
