@@ -1,0 +1,7 @@
+[
+  {"name": "baseline", "profile": "baseline"},
+  {"name": "compact_only", "profile": "baseline",
+   "overrides": {"mode": "compact", "response_format": "json_object",
+                 "max_tokens": 1536, "max_tokens_ceiling": 4096}},
+  {"name": "optimized", "profile": "optimized"}
+]

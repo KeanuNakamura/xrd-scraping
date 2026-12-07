@@ -1,0 +1,1861 @@
+{
+  "summary": {
+    "tokenizer": "tiktoken:o200k_base",
+    "kind": "measured token counts of deterministic text (proxy tokenizer); seconds are estimates at the stated decode rate",
+    "decode_tps_assumed": 4.3,
+    "xrd_cases": 10,
+    "analysis_output_tokens_mean": {
+      "baseline_pretty": 311.5,
+      "baseline_minified": 200.6,
+      "compact": 113.8,
+      "reduction_vs_pretty": 0.6346709470304976,
+      "reduction_vs_minified": 0.43270189431704886
+    },
+    "analysis_text_prompt_tokens_mean": {
+      "baseline_chat": 2802.4,
+      "compact": 732.5
+    },
+    "classify_output_tokens_mean": {
+      "baseline": 32.07692307692308,
+      "compact": 11
+    },
+    "estimated_decode_seconds_per_xrd_figure": {
+      "baseline_pretty": 72.44186046511628,
+      "compact": 26.46511627906977
+    },
+    "real_example_images": [
+      {
+        "image": "examples/figure_1.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1730,
+              858
+            ],
+            "qwen_tokens": 1922,
+            "png_kb": 178.1
+          },
+          "1536": {
+            "px": [
+              1536,
+              761
+            ],
+            "qwen_tokens": 1485,
+            "png_kb": 154.5
+          },
+          "1280": {
+            "px": [
+              1280,
+              634
+            ],
+            "qwen_tokens": 1058,
+            "png_kb": 116.3
+          },
+          "1024": {
+            "px": [
+              1024,
+              507
+            ],
+            "qwen_tokens": 666,
+            "png_kb": 83.2
+          },
+          "trim_2048": {
+            "px": [
+              1730,
+              858
+            ],
+            "qwen_tokens": 1922,
+            "png_kb": 178.1
+          },
+          "trim_1536": {
+            "px": [
+              1536,
+              761
+            ],
+            "qwen_tokens": 1485,
+            "png_kb": 154.5
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              634
+            ],
+            "qwen_tokens": 1058,
+            "png_kb": 116.3
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              507
+            ],
+            "qwen_tokens": 666,
+            "png_kb": 83.2
+          }
+        }
+      },
+      {
+        "image": "examples/figure_1034_original.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              2048,
+              755
+            ],
+            "qwen_tokens": 1971,
+            "png_kb": 114.7
+          },
+          "1536": {
+            "px": [
+              1536,
+              566
+            ],
+            "qwen_tokens": 1100,
+            "png_kb": 81.2
+          },
+          "1280": {
+            "px": [
+              1280,
+              472
+            ],
+            "qwen_tokens": 782,
+            "png_kb": 65.7
+          },
+          "1024": {
+            "px": [
+              1024,
+              377
+            ],
+            "qwen_tokens": 481,
+            "png_kb": 49.7
+          },
+          "trim_2048": {
+            "px": [
+              2048,
+              755
+            ],
+            "qwen_tokens": 1971,
+            "png_kb": 114.7
+          },
+          "trim_1536": {
+            "px": [
+              1536,
+              566
+            ],
+            "qwen_tokens": 1100,
+            "png_kb": 81.2
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              472
+            ],
+            "qwen_tokens": 782,
+            "png_kb": 65.7
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              377
+            ],
+            "qwen_tokens": 481,
+            "png_kb": 49.7
+          }
+        }
+      },
+      {
+        "image": "examples/figure_1051_original.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              2048,
+              755
+            ],
+            "qwen_tokens": 1971,
+            "png_kb": 110.7
+          },
+          "1536": {
+            "px": [
+              1536,
+              566
+            ],
+            "qwen_tokens": 1100,
+            "png_kb": 77.9
+          },
+          "1280": {
+            "px": [
+              1280,
+              472
+            ],
+            "qwen_tokens": 782,
+            "png_kb": 62.3
+          },
+          "1024": {
+            "px": [
+              1024,
+              377
+            ],
+            "qwen_tokens": 481,
+            "png_kb": 46.4
+          },
+          "trim_2048": {
+            "px": [
+              2048,
+              755
+            ],
+            "qwen_tokens": 1971,
+            "png_kb": 110.7
+          },
+          "trim_1536": {
+            "px": [
+              1536,
+              566
+            ],
+            "qwen_tokens": 1100,
+            "png_kb": 77.9
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              472
+            ],
+            "qwen_tokens": 782,
+            "png_kb": 62.3
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              377
+            ],
+            "qwen_tokens": 481,
+            "png_kb": 46.4
+          }
+        }
+      },
+      {
+        "image": "examples/figure_2.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              2048,
+              1342
+            ],
+            "qwen_tokens": 3504,
+            "png_kb": 198.6
+          },
+          "1536": {
+            "px": [
+              1536,
+              1006
+            ],
+            "qwen_tokens": 1980,
+            "png_kb": 132.1
+          },
+          "1280": {
+            "px": [
+              1280,
+              838
+            ],
+            "qwen_tokens": 1380,
+            "png_kb": 102.9
+          },
+          "1024": {
+            "px": [
+              1024,
+              671
+            ],
+            "qwen_tokens": 888,
+            "png_kb": 74.3
+          },
+          "trim_2048": {
+            "px": [
+              2048,
+              1289
+            ],
+            "qwen_tokens": 3358,
+            "png_kb": 201.3
+          },
+          "trim_1536": {
+            "px": [
+              1536,
+              967
+            ],
+            "qwen_tokens": 1925,
+            "png_kb": 132.6
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              805
+            ],
+            "qwen_tokens": 1334,
+            "png_kb": 102.9
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              644
+            ],
+            "qwen_tokens": 851,
+            "png_kb": 75.2
+          }
+        }
+      },
+      {
+        "image": "examples/figure_3.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1484,
+              658
+            ],
+            "qwen_tokens": 1272,
+            "png_kb": 120.1
+          },
+          "1536": {
+            "px": [
+              1484,
+              658
+            ],
+            "qwen_tokens": 1272,
+            "png_kb": 120.1
+          },
+          "1280": {
+            "px": [
+              1280,
+              567
+            ],
+            "qwen_tokens": 920,
+            "png_kb": 150.1
+          },
+          "1024": {
+            "px": [
+              1024,
+              454
+            ],
+            "qwen_tokens": 592,
+            "png_kb": 108.9
+          },
+          "trim_2048": {
+            "px": [
+              1468,
+              640
+            ],
+            "qwen_tokens": 1196,
+            "png_kb": 119.7
+          },
+          "trim_1536": {
+            "px": [
+              1468,
+              640
+            ],
+            "qwen_tokens": 1196,
+            "png_kb": 119.7
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              558
+            ],
+            "qwen_tokens": 920,
+            "png_kb": 150.5
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              446
+            ],
+            "qwen_tokens": 592,
+            "png_kb": 110.6
+          }
+        }
+      },
+      {
+        "image": "examples/figure_8_axes_restored.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1466,
+              1028
+            ],
+            "qwen_tokens": 1924,
+            "png_kb": 149.9
+          },
+          "1536": {
+            "px": [
+              1466,
+              1028
+            ],
+            "qwen_tokens": 1924,
+            "png_kb": 149.9
+          },
+          "1280": {
+            "px": [
+              1280,
+              897
+            ],
+            "qwen_tokens": 1472,
+            "png_kb": 134.2
+          },
+          "1024": {
+            "px": [
+              1024,
+              718
+            ],
+            "qwen_tokens": 962,
+            "png_kb": 95.0
+          },
+          "trim_2048": {
+            "px": [
+              1455,
+              1010
+            ],
+            "qwen_tokens": 1872,
+            "png_kb": 149.6
+          },
+          "trim_1536": {
+            "px": [
+              1455,
+              1010
+            ],
+            "qwen_tokens": 1872,
+            "png_kb": 149.6
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              888
+            ],
+            "qwen_tokens": 1472,
+            "png_kb": 135.0
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              710
+            ],
+            "qwen_tokens": 925,
+            "png_kb": 95.9
+          }
+        }
+      },
+      {
+        "image": "examples/figure_8_original.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1544,
+              1036
+            ],
+            "qwen_tokens": 2035,
+            "png_kb": 188.0
+          },
+          "1536": {
+            "px": [
+              1536,
+              1030
+            ],
+            "qwen_tokens": 2035,
+            "png_kb": 207.7
+          },
+          "1280": {
+            "px": [
+              1280,
+              858
+            ],
+            "qwen_tokens": 1426,
+            "png_kb": 158.1
+          },
+          "1024": {
+            "px": [
+              1024,
+              687
+            ],
+            "qwen_tokens": 925,
+            "png_kb": 114.1
+          },
+          "trim_2048": {
+            "px": [
+              1507,
+              1014
+            ],
+            "qwen_tokens": 1944,
+            "png_kb": 187.3
+          },
+          "trim_1536": {
+            "px": [
+              1507,
+              1014
+            ],
+            "qwen_tokens": 1944,
+            "png_kb": 187.3
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              861
+            ],
+            "qwen_tokens": 1426,
+            "png_kb": 163.0
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              689
+            ],
+            "qwen_tokens": 925,
+            "png_kb": 117.4
+          }
+        }
+      },
+      {
+        "image": "examples/scrape/fig_1.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1542,
+              815
+            ],
+            "qwen_tokens": 1595,
+            "png_kb": 181.7
+          },
+          "1536": {
+            "px": [
+              1536,
+              811
+            ],
+            "qwen_tokens": 1595,
+            "png_kb": 359.5
+          },
+          "1280": {
+            "px": [
+              1280,
+              676
+            ],
+            "qwen_tokens": 1104,
+            "png_kb": 275.1
+          },
+          "1024": {
+            "px": [
+              1024,
+              541
+            ],
+            "qwen_tokens": 703,
+            "png_kb": 200.7
+          },
+          "trim_2048": {
+            "px": [
+              1528,
+              787
+            ],
+            "qwen_tokens": 1540,
+            "png_kb": 181.3
+          },
+          "trim_1536": {
+            "px": [
+              1528,
+              787
+            ],
+            "qwen_tokens": 1540,
+            "png_kb": 181.3
+          },
+          "trim_1280": {
+            "px": [
+              1280,
+              659
+            ],
+            "qwen_tokens": 1104,
+            "png_kb": 278.1
+          },
+          "trim_1024": {
+            "px": [
+              1024,
+              527
+            ],
+            "qwen_tokens": 703,
+            "png_kb": 202.9
+          }
+        }
+      },
+      {
+        "image": "examples/scrape/fig_5.png",
+        "tokens": {
+          "2048": {
+            "px": [
+              1542,
+              1681
+            ],
+            "qwen_tokens": 3300,
+            "png_kb": 339.9
+          },
+          "1536": {
+            "px": [
+              1408,
+              1536
+            ],
+            "qwen_tokens": 2750,
+            "png_kb": 616.6
+          },
+          "1280": {
+            "px": [
+              1174,
+              1280
+            ],
+            "qwen_tokens": 1932,
+            "png_kb": 480.4
+          },
+          "1024": {
+            "px": [
+              939,
+              1024
+            ],
+            "qwen_tokens": 1258,
+            "png_kb": 350.6
+          },
+          "trim_2048": {
+            "px": [
+              1527,
+              1651
+            ],
+            "qwen_tokens": 3245,
+            "png_kb": 339.0
+          },
+          "trim_1536": {
+            "px": [
+              1420,
+              1536
+            ],
+            "qwen_tokens": 2805,
+            "png_kb": 639.0
+          },
+          "trim_1280": {
+            "px": [
+              1183,
+              1280
+            ],
+            "qwen_tokens": 1932,
+            "png_kb": 490.8
+          },
+          "trim_1024": {
+            "px": [
+              947,
+              1024
+            ],
+            "qwen_tokens": 1258,
+            "png_kb": 358.9
+          }
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "case_id": "syn_single_tio2",
+      "category": "single",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 233,
+          "output_pretty": 210,
+          "output_minified": 136
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 56,
+          "output": 78
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 351,
+          "user_compact": 201,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 32.0
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 32.0
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 32.0
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 32.0
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 31.6
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 31.6
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 31.6
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 31.6
+        }
+      }
+    },
+    {
+      "case_id": "syn_overlay_temps",
+      "category": "multi_overlay",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 234,
+          "output_pretty": 424,
+          "output_minified": 271
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 57,
+          "output": 149
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 355,
+          "user_compact": 205,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 61.4
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 61.4
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 61.4
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 61.4
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 61.0
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 61.0
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 61.0
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 61.0
+        }
+      }
+    },
+    {
+      "case_id": "syn_stacked_ncm",
+      "category": "stacked",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 254,
+          "output_pretty": 588,
+          "output_minified": 378
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 77,
+          "output": 229
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 374,
+          "user_compact": 224,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 59.3
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 59.3
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 59.3
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 59.3
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 58.8
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 58.8
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 58.8
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 58.8
+        }
+      }
+    },
+    {
+      "case_id": "syn_exp_sim",
+      "category": "experimental_vs_simulated",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 228,
+          "output_pretty": 290,
+          "output_minified": 186
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 51,
+          "output": 92
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 345,
+          "user_compact": 195,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 39.4
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 39.4
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 39.4
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 39.4
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 38.8
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 38.8
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 38.8
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 38.8
+        }
+      }
+    },
+    {
+      "case_id": "syn_ref_sticks",
+      "category": "reference_sticks",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 221,
+          "output_pretty": 191,
+          "output_minified": 121
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 48,
+          "output": 63
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 359,
+          "user_compact": 209,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 31.0
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 31.0
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 31.0
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 31.0
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 30.5
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 30.5
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 30.5
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 30.5
+        }
+      }
+    },
+    {
+      "case_id": "syn_dense",
+      "category": "dense_peaks",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 230,
+          "output_pretty": 251,
+          "output_minified": 162
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 53,
+          "output": 103
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 346,
+          "user_compact": 196,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.3
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.3
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.3
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.3
+        }
+      }
+    },
+    {
+      "case_id": "syn_lowres",
+      "category": "low_resolution",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 207,
+          "output_pretty": 173,
+          "output_minified": 113
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 34,
+          "output": 41
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 345,
+          "user_compact": 195,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            180,
+            135
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.6
+        },
+        "1536": {
+          "px": [
+            180,
+            135
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.6
+        },
+        "1280": {
+          "px": [
+            180,
+            135
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.6
+        },
+        "1024": {
+          "px": [
+            180,
+            135
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.6
+        },
+        "trim_2048": {
+          "px": [
+            177,
+            133
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.5
+        },
+        "trim_1536": {
+          "px": [
+            177,
+            133
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.5
+        },
+        "trim_1280": {
+          "px": [
+            177,
+            133
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.5
+        },
+        "trim_1024": {
+          "px": [
+            177,
+            133
+          ],
+          "qwen_tokens": 30,
+          "png_kb": 4.5
+        }
+      }
+    },
+    {
+      "case_id": "syn_multiphase_markers",
+      "category": "multi_phase",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 240,
+          "output_pretty": 341,
+          "output_minified": 215
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 63,
+          "output": 133
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 361,
+          "user_compact": 211,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 46.2
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 46.2
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 46.2
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 46.2
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 45.7
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 45.7
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 45.7
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 45.7
+        }
+      }
+    },
+    {
+      "case_id": "syn_compositions",
+      "category": "multi_composition",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 247,
+          "output_pretty": 439,
+          "output_minified": 288
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 69,
+          "output": 175
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 363,
+          "user_compact": 213,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 50.3
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 50.3
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 50.3
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 50.3
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 49.8
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 49.8
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 49.8
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            568
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 49.8
+        }
+      }
+    },
+    {
+      "case_id": "syn_wide_range",
+      "category": "axis_range",
+      "is_xrd": true,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 210,
+          "output_pretty": 208,
+          "output_minified": 136
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 37,
+          "output": 75
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 348,
+          "user_compact": 198,
+          "output_baseline": 33,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 34.8
+        },
+        "trim_2048": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.2
+        },
+        "trim_1536": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.2
+        },
+        "trim_1280": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.2
+        },
+        "trim_1024": {
+          "px": [
+            863,
+            567
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 34.2
+        }
+      }
+    },
+    {
+      "case_id": "nonxrd_micrograph",
+      "category": "non_xrd",
+      "is_xrd": false,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 204,
+          "output_pretty": 75,
+          "output_minified": 52
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 31,
+          "output": 5
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 310,
+          "user_compact": 160,
+          "output_baseline": 29,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 362.4
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 362.4
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 362.4
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 362.4
+        },
+        "trim_2048": {
+          "px": [
+            734,
+            567
+          ],
+          "qwen_tokens": 520,
+          "png_kb": 353.9
+        },
+        "trim_1536": {
+          "px": [
+            734,
+            567
+          ],
+          "qwen_tokens": 520,
+          "png_kb": 353.9
+        },
+        "trim_1280": {
+          "px": [
+            734,
+            567
+          ],
+          "qwen_tokens": 520,
+          "png_kb": 353.9
+        },
+        "trim_1024": {
+          "px": [
+            734,
+            567
+          ],
+          "qwen_tokens": 520,
+          "png_kb": 353.9
+        }
+      }
+    },
+    {
+      "case_id": "nonxrd_bar",
+      "category": "non_xrd",
+      "is_xrd": false,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 208,
+          "output_pretty": 75,
+          "output_minified": 52
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 35,
+          "output": 5
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 314,
+          "user_compact": 164,
+          "output_baseline": 29,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 18.6
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 18.6
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 18.6
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 18.6
+        },
+        "trim_2048": {
+          "px": [
+            869,
+            563
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 18.3
+        },
+        "trim_1536": {
+          "px": [
+            869,
+            563
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 18.3
+        },
+        "trim_1280": {
+          "px": [
+            869,
+            563
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 18.3
+        },
+        "trim_1024": {
+          "px": [
+            869,
+            563
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 18.3
+        }
+      }
+    },
+    {
+      "case_id": "nonxrd_raman",
+      "category": "non_xrd",
+      "is_xrd": false,
+      "tokens": {
+        "baseline": {
+          "system": 1291,
+          "embedded_schema_chat_only": 1281,
+          "user": 205,
+          "output_pretty": 75,
+          "output_minified": 52
+        },
+        "compact": {
+          "system": 678,
+          "embedded_schema_chat_only": 0,
+          "user": 32,
+          "output": 5
+        },
+        "classify": {
+          "system": 77,
+          "user_baseline": 311,
+          "user_compact": 161,
+          "output_baseline": 29,
+          "output_compact": 11
+        }
+      },
+      "image": {
+        "2048": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 36.0
+        },
+        "1536": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 36.0
+        },
+        "1280": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 36.0
+        },
+        "1024": {
+          "px": [
+            900,
+            600
+          ],
+          "qwen_tokens": 672,
+          "png_kb": 36.0
+        },
+        "trim_2048": {
+          "px": [
+            865,
+            565
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 35.5
+        },
+        "trim_1536": {
+          "px": [
+            865,
+            565
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 35.5
+        },
+        "trim_1280": {
+          "px": [
+            865,
+            565
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 35.5
+        },
+        "trim_1024": {
+          "px": [
+            865,
+            565
+          ],
+          "qwen_tokens": 620,
+          "png_kb": 35.5
+        }
+      }
+    }
+  ]
+}

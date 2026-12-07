@@ -1,0 +1,13 @@
+[
+  {"name": "optimized", "profile": "optimized"},
+  {"name": "optimized_json_schema", "profile": "optimized",
+   "overrides": {"response_format": "json_schema"}},
+  {"name": "optimized_no_trim", "profile": "optimized",
+   "overrides": {"trim_whitespace": false}},
+  {"name": "optimized_side1536", "profile": "optimized",
+   "overrides": {"image_max_side": 1536}},
+  {"name": "optimized_side1280", "profile": "optimized",
+   "overrides": {"image_max_side": 1280}},
+  {"name": "baseline_guarded", "profile": "baseline",
+   "overrides": {"max_tokens": 3072, "max_tokens_ceiling": 6144}}
+]
