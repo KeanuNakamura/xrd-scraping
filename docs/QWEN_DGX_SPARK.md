@@ -134,6 +134,29 @@ unset QWEN_BASE_URL
 | `LLM_TIMEOUT` | Per-request timeout seconds |
 | `LLM_MAX_RETRIES` | Transient failure retries |
 | `LLM_MAX_CONCURRENCY` | Process-wide concurrent LLM calls (default 1 for Qwen) |
+| `XRD_ANALYSIS_PROFILE` | `baseline` (default) or `optimized` (experimental; see `GPU_VALIDATION.md`) |
+| `XRD_PAPER_WORKERS` | PDFs in flight at once (default 1); they share `LLM_MAX_CONCURRENCY` |
+| `XRD_LLM_TRACE` | Optional JSONL file: tokens, latency, TTFT, finish reason per request |
+
+### Throughput on the Spark
+
+Single-stream decode on GB10 is memory-bandwidth bound (~4–5 tok/s for a
+27B BF16 model), and a detailed analysis generates hundreds to ~1000 tokens.
+With `LLM_MAX_CONCURRENCY=1` the server never batches. vLLM's continuous
+batching can serve several sequences per weight read, so raising
+`LLM_MAX_CONCURRENCY` (with `XRD_ENRICH_WORKERS` / `--paper-workers`) is
+expected to raise figures/hour. **Measure before changing the default.**
+`GPU_VALIDATION.md` Step 3 is the sweep; give the server headroom with
+`--max-num-seqs` at least as large as the concurrency you test, and keep
+`LLM_TIMEOUT` generous (requests take longer individually when batched).
+
+Image size: Qwen-VL turns an image into roughly one token per 28×28 px patch,
+so a 2048-px crop is ~1.3–3.5k tokens of prefill. Prefill is not the
+bottleneck, and peak positions depend on resolution, so the pipeline keeps
+2048 px by default. If you cap pixels on the server
+(`--mm-processor-kwargs '{"max_pixels": ...}'` in builds that support it),
+treat that as the same accuracy experiment as `optimized_side1280` in the
+ablations.
 
 Caches are namespaced by backend + model so OpenAI and Qwen results are not mixed. Enrichment resume fingerprints already include model names.
 
@@ -204,12 +227,14 @@ Expect the same `results/<stem>/` layout as before (`xrd_figures/`, `non_xrd_fig
 | Works on host, fails in Docker | Container hitting container-local `127.0.0.1` | Use `host.docker.internal:8000` |
 | CUDA OOM / illegal instruction | Context too long, NVFP4, or unsupported kernels on GB10 | Lower `--max-model-len`; avoid NVFP4; try BF16/AWQ |
 | Empty / non-JSON enrichment | Thinking mode or schema drift | Ensure `enable_thinking=false`; check logs; repair retry runs once |
-| Slow / timed out | Vision + single GPU | Raise `LLM_TIMEOUT`; keep `LLM_MAX_CONCURRENCY=1` |
+| Slow / timed out | Vision + single GPU | Raise `LLM_TIMEOUT`; lower `LLM_MAX_CONCURRENCY` if requests queue too long (see Throughput above) |
 | Wrong cache / resume skip | Model name changed | Expected — fingerprints include model ids |
 
 ## 6. What did **not** change
 
 - GROBID, figure cropping, PlotDigitizer peak coordinates
 - Scientific JSON schemas (`FigureAnalysisResult`, `PaperAnalysis`, triage payloads)
-- Prompts and downstream field names
+- Prompts and downstream field names (in the default `baseline` profile;
+  the opt-in `optimized` profile uses a compact answer format that is
+  expanded back to the same fields)
 - Optional OpenAI backend (`LLM_BACKEND=openai`)

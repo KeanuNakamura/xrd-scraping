@@ -233,6 +233,9 @@ See [`examples/scrape/`](examples/scrape/) for sample XRD crops and a portable J
 | `--benchmark` | Crop all figures, classify XRD vs not, copy into global `xrd/` / `not_xrd/` (no digitize) |
 | `--digitize` | After scrape+analysis, triage and digitize XRD curves (reuses classify) |
 | `--all-figures` | With `--digitize`: digitize every crop, not only XRD-classified ones |
+| `--enrich-workers N` | Figures analyzed concurrently within a paper (default: `XRD_ENRICH_WORKERS`, else `LLM_MAX_CONCURRENCY` on qwen / 4 on OpenAI) |
+| `--paper-workers N` | PDFs processed concurrently, sharing `LLM_MAX_CONCURRENCY`; GROBID stays serial (default `1`) |
+| `--analysis-profile baseline\|optimized` | Detailed-analysis request profile (default `baseline`). `optimized` is **experimental** until validated — see below |
 
 ```bash
 # scrape + two-tier analysis
@@ -243,6 +246,32 @@ python scripts/scrape_and_digitize.py paper.pdf output/ --paper-analysis
 
 # + digitize (reuses enrichment classification)
 python scripts/scrape_and_digitize.py paper.pdf output/ --digitize
+```
+
+### Throughput and the `optimized` profile (experimental)
+
+On a local model (e.g. Qwen on a DGX Spark via vLLM), detailed analysis is
+dominated by output-token generation. The pipeline has an opt-in
+`optimized` profile and a benchmark harness:
+
+* compact answer format (~60% fewer output tokens in offline token counts),
+  expanded back to the **same** `figure_analysis.json` schema;
+* bounded generation with one retry on truncation;
+* compact XRD classify, skipped when the caption is clearly XRD;
+* request concurrency across figures and papers (`LLM_MAX_CONCURRENCY`,
+  `--enrich-workers`, `--paper-workers`) to use vLLM batching.
+
+None of this is enabled by default and none of it has been measured on a
+GPU yet. [`GPU_VALIDATION.md`](GPU_VALIDATION.md) has the exact experiments
+and the accept/reject criteria. [`OPTIMIZATION_REPORT.md`](OPTIMIZATION_REPORT.md)
+explains the reasoning and the offline measurements, and
+[`benchmarks/README.md`](benchmarks/README.md) documents the tools. Every
+knob is listed in [`.env.example`](.env.example). Set `XRD_LLM_TRACE=file.jsonl`
+to log tokens/latency per request in any run.
+
+```bash
+python scripts/scrape_and_digitize.py papers/ output/ --analysis-profile optimized \
+  --paper-workers 2 --enrich-workers 4      # with LLM_MAX_CONCURRENCY=4
 ```
 
 ### Analyze already-cropped figures
