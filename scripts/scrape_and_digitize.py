@@ -46,10 +46,13 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shutil
 import sys
 import tempfile
+import threading
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1111,14 +1114,15 @@ def process_pdf(
     LOGGER.info("Scraping %s → %s", pdf_path.name, paper_dir)
     # Default: extract every crop; two-tier vision gates XRD during enrichment.
     # Optional GROBID prefilter via xrd_figures_only (off by default for recall).
-    parse_pdf(
-        pdf_path=pdf_path,
-        output_directory=paper_dir,
-        grobid_url=grobid_url,
-        extract_figures=True,
-        figure_dpi=figure_dpi,
-        xrd_figures_only=xrd_figures_only,
-    )
+    with _GROBID_SLOTS:
+        parse_pdf(
+            pdf_path=pdf_path,
+            output_directory=paper_dir,
+            grobid_url=grobid_url,
+            extract_figures=True,
+            figure_dpi=figure_dpi,
+            xrd_figures_only=xrd_figures_only,
+        )
 
     extracted_dir = paper_dir / EXTRACTED_FIGURES_DIR
     pngs = collect_figure_pngs(extracted_dir)
@@ -1227,6 +1231,28 @@ def process_pdf(
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     LOGGER.info("Wrote manifest: %s", manifest_path)
     return manifest
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        LOGGER.warning("Ignoring invalid %s=%r", name, raw)
+        return default
+
+
+# GROBID's fulltext endpoint is fragile under concurrent requests (see
+# k8s/run.sh). With --paper-workers > 1 only the LLM stages overlap; PDF
+# parsing stays serialized unless XRD_GROBID_CONCURRENCY is raised.
+_GROBID_SLOTS = threading.BoundedSemaphore(max(1, _env_int("XRD_GROBID_CONCURRENCY", 1)))
+
+
+def resolve_paper_workers(value: int | None = None) -> int:
+    """CLI value, else ``XRD_PAPER_WORKERS``, else 1 (sequential, as before)."""
+    if value is None:
+        value = _env_int("XRD_PAPER_WORKERS", 1)
+    return max(1, int(value))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1354,6 +1380,28 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--analysis-profile",
+        choices=["baseline", "optimized"],
+        default=None,
+        help=(
+            "Detailed-analysis request profile (default: XRD_ANALYSIS_PROFILE / "
+            "baseline). 'optimized' is EXPERIMENTAL until validated on GPU: "
+            "compact output format, bounded generation, caption-based classify "
+            "skip. Output JSON schema is unchanged. See GPU_VALIDATION.md."
+        ),
+    )
+    parser.add_argument(
+        "--paper-workers",
+        type=int,
+        default=None,
+        help=(
+            "PDFs processed concurrently (default: XRD_PAPER_WORKERS / 1). All "
+            "papers share the LLM_MAX_CONCURRENCY limit, so raising this keeps "
+            "a batching server (vLLM) busy across paper boundaries. Ignored "
+            "(forced to 1) with --digitize or --benchmark."
+        ),
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -1363,8 +1411,18 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(message)s",
+        format="%(asctime)s | %(levelname)s | %(threadName)s | %(message)s",
     )
+    if args.analysis_profile:
+        # Environment is the single source for both classify and analysis
+        # (AnalysisSettings.resolve and figure_triage read it).
+        os.environ["XRD_ANALYSIS_PROFILE"] = args.analysis_profile
+    settings = AnalysisSettings.resolve()
+    LOGGER.info("Analysis profile: %s (%s)", settings.profile, settings.fingerprint())
+    paper_workers = resolve_paper_workers(args.paper_workers)
+    if paper_workers > 1 and (args.digitize or args.benchmark):
+        LOGGER.warning("--paper-workers > 1 is not supported with --digitize/--benchmark; using 1")
+        paper_workers = 1
 
     try:
         pdf_paths = collect_pdf_paths(args.input_path.resolve())
@@ -1394,46 +1452,43 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[tuple[Path, str]] = []
     all_figure_entries: list[dict[str, Any]] = []
 
-    for index, pdf_path in enumerate(pdf_paths, start=1):
+    def run_one(index: int, pdf_path: Path) -> dict[str, Any]:
         LOGGER.info("Processing PDF %d/%d: %s", index, len(pdf_paths), pdf_path)
-        try:
-            if args.benchmark:
-                assert xrd_dir is not None and not_xrd_dir is not None
-                summary = process_pdf_benchmark(
-                    pdf_path,
-                    output_root,
-                    grobid_url=args.grobid_url,
-                    figure_dpi=args.figure_dpi,
-                    overwrite=args.overwrite,
-                    xrd_dir=xrd_dir,
-                    not_xrd_dir=not_xrd_dir,
-                    model=resolve_triage_model(args.triage_model),
-                )
-            else:
-                summary = process_pdf(
-                    pdf_path,
-                    output_root,
-                    grobid_url=args.grobid_url,
-                    figure_dpi=args.figure_dpi,
-                    model=args.analysis_model,
-                    analysis_model=args.analysis_model,
-                    triage_model=args.triage_model,
-                    overwrite=args.overwrite,
-                    xrd_only=not args.all_figures,
-                    digitize=args.digitize,
-                    run_paper_analysis=bool(
-                        args.paper_analysis
-                        or env_flag("XRD_RUN_PAPER_ANALYSIS", False)
-                    ),
-                    xrd_figures_only=args.xrd_figures_only,
-                    enrich_workers=args.enrich_workers,
-                    classify_max_side=args.classify_max_side,
-                    enrich_overwrite=bool(args.enrich_overwrite or args.overwrite),
-                )
-        except Exception as exc:
-            LOGGER.exception("Failed on %s", pdf_path)
-            failures.append((pdf_path, str(exc)))
-            continue
+        if args.benchmark:
+            assert xrd_dir is not None and not_xrd_dir is not None
+            return process_pdf_benchmark(
+                pdf_path,
+                output_root,
+                grobid_url=args.grobid_url,
+                figure_dpi=args.figure_dpi,
+                overwrite=args.overwrite,
+                xrd_dir=xrd_dir,
+                not_xrd_dir=not_xrd_dir,
+                model=resolve_triage_model(args.triage_model),
+            )
+        else:
+            return process_pdf(
+                pdf_path,
+                output_root,
+                grobid_url=args.grobid_url,
+                figure_dpi=args.figure_dpi,
+                model=args.analysis_model,
+                analysis_model=args.analysis_model,
+                triage_model=args.triage_model,
+                overwrite=args.overwrite,
+                xrd_only=not args.all_figures,
+                digitize=args.digitize,
+                run_paper_analysis=bool(
+                    args.paper_analysis
+                    or env_flag("XRD_RUN_PAPER_ANALYSIS", False)
+                ),
+                xrd_figures_only=args.xrd_figures_only,
+                enrich_workers=args.enrich_workers,
+                classify_max_side=args.classify_max_side,
+                enrich_overwrite=bool(args.enrich_overwrite or args.overwrite),
+            )
+
+    def report(pdf_path: Path, summary: dict[str, Any]) -> None:
         summaries.append(summary)
         if args.benchmark:
             for entry in summary.get("figures", []):
@@ -1462,6 +1517,34 @@ def main(argv: list[str] | None = None) -> int:
                     f"digitize=skipped "
                     f"→ {summary['output_directory']}"
                 )
+
+    def record_failure(pdf_path: Path, exc: Exception) -> None:
+        LOGGER.error("Failed on %s: %s", pdf_path, exc, exc_info=exc)
+        failures.append((pdf_path, str(exc)))
+
+    if paper_workers <= 1 or len(pdf_paths) <= 1:
+        for index, pdf_path in enumerate(pdf_paths, start=1):
+            try:
+                summary = run_one(index, pdf_path)
+            except Exception as exc:
+                record_failure(pdf_path, exc)
+                continue
+            report(pdf_path, summary)
+    else:
+        LOGGER.info("Processing %d PDFs with %d paper workers", len(pdf_paths), paper_workers)
+        with ThreadPoolExecutor(max_workers=paper_workers, thread_name_prefix="paper") as pool:
+            futures = {
+                pool.submit(run_one, index, pdf_path): pdf_path
+                for index, pdf_path in enumerate(pdf_paths, start=1)
+            }
+            for future in as_completed(futures):
+                pdf_path = futures[future]
+                try:
+                    summary = future.result()
+                except Exception as exc:
+                    record_failure(pdf_path, exc)
+                    continue
+                report(pdf_path, summary)
 
     if args.benchmark and xrd_dir is not None and not_xrd_dir is not None:
         batch_manifest = {

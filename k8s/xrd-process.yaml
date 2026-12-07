@@ -98,6 +98,10 @@ spec:
                 secretKeyRef:
                   name: xrd-openai
                   key: OPENAI_API_KEY
+            # Detailed-analysis request profile. Keep "baseline" until the
+            # "optimized" profile passes GPU_VALIDATION.md acceptance criteria.
+            - name: XRD_ANALYSIS_PROFILE
+              value: "baseline"
           resources:
             requests:
               memory: "512Mi"

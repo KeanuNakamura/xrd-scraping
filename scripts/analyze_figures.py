@@ -17,6 +17,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import os
 import logging
 import sys
 from pathlib import Path
@@ -85,6 +86,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="When input is a directory, only scan the top level",
     )
+    p.add_argument(
+        "--analysis-profile",
+        choices=["baseline", "optimized"],
+        default=None,
+        help=(
+            "Request profile (default: XRD_ANALYSIS_PROFILE / baseline). "
+            "'optimized' is experimental until GPU-validated; see GPU_VALIDATION.md."
+        ),
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
@@ -92,6 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _configure_logging(args.verbose)
+    if args.analysis_profile:
+        os.environ["XRD_ANALYSIS_PROFILE"] = args.analysis_profile
 
     stats = run_batch(
         args.input_path,

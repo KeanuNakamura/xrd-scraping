@@ -68,6 +68,13 @@ services:
       LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
       LLM_MAX_CONCURRENCY: ${LLM_MAX_CONCURRENCY:-1}
       XRD_ENRICH_WORKERS: ${XRD_ENRICH_WORKERS:-}
+      # baseline (default) | optimized (experimental until GPU-validated)
+      XRD_ANALYSIS_PROFILE: ${XRD_ANALYSIS_PROFILE:-baseline}
+      # PDFs in flight at once (share LLM_MAX_CONCURRENCY); GROBID stays serial
+      XRD_PAPER_WORKERS: ${XRD_PAPER_WORKERS:-1}
+      XRD_GROBID_CONCURRENCY: ${XRD_GROBID_CONCURRENCY:-1}
+      # Optional per-request JSONL trace (tokens, latency, finish_reason)
+      XRD_LLM_TRACE: ${XRD_LLM_TRACE:-}
     volumes:
       - ./papers:/app/papers:ro
       - ./results:/app/results
