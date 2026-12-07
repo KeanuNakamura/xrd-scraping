@@ -2616,48 +2616,16 @@ def format_author_name(author: Author) -> str:
     return "Unknown author"
 
 
-def figure_entries_from_analysis_payload(payload: Any) -> list[dict[str, Any]]:
-    """
-    Extract figure entries from figure_analysis.json payload.
+# Canonical implementations live in figure_analysis.paper_layout (shared with
+# enrichment); re-exported here for existing importers.
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:  # standalone ``python legacy/pdf_parser.py``
+    sys.path.insert(0, _REPO_ROOT)
 
-    Supports legacy list format and the wrapped document format::
-
-        {"title": ..., "doi": ..., "authors": [...], "figures": [...]}
-    """
-    if isinstance(payload, list):
-        return [entry for entry in payload if isinstance(entry, dict)]
-    if isinstance(payload, dict):
-        figures = payload.get("figures")
-        if isinstance(figures, list):
-            return [entry for entry in figures if isinstance(entry, dict)]
-    return []
-
-
-def primary_figure_number_from_stem(stem: str) -> int | None:
-    """
-    Extract the primary figure number from an extraction stem/id.
-
-    Handles ``fig_1``, ``figure_3``, ``fig_1_2``, ``fig_7_2``, ``ed_fig_3``,
-    and ``supp_fig_2`` by taking the first numeric component after an optional
-    kind prefix — never the trailing extraction/collision suffix alone.
-    """
-    raw = str(stem or "").strip()
-    if not raw:
-        return None
-    # Allow accidental filenames with extension.
-    if "." in raw and not raw.startswith("."):
-        raw = Path(raw).stem
-    match = re.match(
-        r"^(?:(?:ed|supp)[_-]?)?fig(?:ure)?[_-]?(\d+)(?:[_-].*)?$",
-        raw,
-        flags=re.IGNORECASE,
-    )
-    if match:
-        return int(match.group(1))
-    match = re.match(r"^(\d+)(?:[_-].*)?$", raw)
-    if match:
-        return int(match.group(1))
-    return None
+from figure_analysis.paper_layout import (  # noqa: E402,F401
+    figure_entries_from_analysis_payload,
+    primary_figure_number_from_stem,
+)
 
 
 def _resolve_figure_image_path_string(figure: Figure) -> str:

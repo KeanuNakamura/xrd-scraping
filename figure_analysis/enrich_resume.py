@@ -80,6 +80,7 @@ def can_resume_enrichment(
     classify_model: str,
     analysis_model: str,
     overwrite: bool,
+    analysis_prompt_version: str = ANALYSIS_PROMPT_VERSION,
 ) -> bool:
     """Skip re-classify/re-analyze when fingerprints still match."""
     if overwrite:
@@ -94,5 +95,6 @@ def can_resume_enrichment(
         image_hash=image_hash,
         classify_model=classify_model,
         analysis_model=analysis_model,
+        analysis_prompt_version=analysis_prompt_version,
     )
     return enrichment_meta_matches(entry, expected)

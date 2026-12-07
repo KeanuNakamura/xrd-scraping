@@ -81,6 +81,11 @@ class PipelineMetrics:
     overwrite: bool = False
     downscale_classify_max_side: int | None = None
 
+    skipped_classify_caption: int = 0
+    analysis_profile: str = ""
+    # stage -> {"prompt": n, "completion": n} (server-reported usage)
+    tokens: dict = field(default_factory=dict)
+
     wall_seconds: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _t0: float = field(default_factory=time.time, repr=False)
@@ -92,8 +97,14 @@ class PipelineMetrics:
         seconds: float = 0.0,
         api_calls: int = 0,
         cache_hits: int = 0,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
     ) -> None:
         with self._lock:
+            if prompt_tokens or completion_tokens:
+                bucket = self.tokens.setdefault(stage, {"prompt": 0, "completion": 0})
+                bucket["prompt"] += int(prompt_tokens or 0)
+                bucket["completion"] += int(completion_tokens or 0)
             if stage == "classify":
                 self.classify_seconds += seconds
                 self.classify_api_calls += api_calls
@@ -188,6 +199,9 @@ class PipelineMetrics:
             "overwrite": self.overwrite,
             "downscale_classify_max_side": self.downscale_classify_max_side,
             "wall_seconds": self.wall_seconds,
+            "skipped_classify_caption": self.skipped_classify_caption,
+            "analysis_profile": self.analysis_profile,
+            "tokens": {k: dict(v) for k, v in self.tokens.items()},
         }
         payload["estimated_cost_usd"] = self.estimated_cost_usd()
         payload["cache_hit_rate"] = self.cache_hit_rate()

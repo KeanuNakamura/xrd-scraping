@@ -1,80 +1,103 @@
-"""Robust vision client with caching and structured JSON outputs.
+"""Vision client with content-addressed caching and structured JSON outputs.
 
 Supports:
-- OpenAI Responses API with strict JSON schema (legacy default)
+- OpenAI Responses API with strict JSON schema (default for api.openai.com)
 - OpenAI-compatible Chat Completions (local Qwen / vLLM and compatible proxies)
 
-Pipeline stages call ``analyze_structured``; response parsing and Pydantic
-validation stay identical regardless of backend.
+Pipeline stages call :meth:`OpenAIVisionClient.analyze_structured`. With no
+``options`` the request is byte-for-byte the historical (v7 baseline) request;
+:class:`RequestOptions` enables the experimental knobs (bounded generation,
+alternative structured-output strategies, image trimming, streaming for TTFT).
 """
 
 from __future__ import annotations
 
-import base64
 import copy
-import io
 import json
 import logging
 import re
 import threading
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Optional, Type, TypeVar
+from typing import Any, Callable, Optional, Type, TypeVar
 
 import numpy as np
-from PIL import Image
 from pydantic import BaseModel, ValidationError
-from tenacity import (
-    retry,
-    retry_if_exception,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from figure_analysis.config import Config
 from figure_analysis.llm_backend import inference_concurrency_semaphore
+from figure_analysis.llm_transport import (
+    CallRecord,
+    PreparedImage,
+    TruncatedOutputError,
+    get_trace,
+    is_rate_limit_error,
+    is_transient_error,
+    parse_json_object,
+    prepare_image,
+    retry_wait_seconds,
+    stable_hash,
+    strip_json_fence,
+    usage_tokens,
+)
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+# Bump when the on-disk cache entry format / key derivation changes.
+CACHE_KEY_VERSION = "ca1"
 
 
 class OpenAIClientError(RuntimeError):
     pass
 
 
-def _is_rate_limit_error(exc: BaseException) -> bool:
-    text = str(exc).lower()
-    if "rate limit" in text or "429" in text:
-        return True
-    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
-    return status == 429
-
-
-def _strip_json_fence(text: str) -> str:
-    text = text.strip()
-    fence = re.match(
-        r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.DOTALL | re.IGNORECASE
-    )
-    if fence:
-        return fence.group(1).strip()
-    return text
+# Backwards-compatible aliases (tests and older scripts import these names).
+_is_rate_limit_error = is_rate_limit_error
+_strip_json_fence = strip_json_fence
 
 
 def _parse_json_text(text: str) -> dict[str, Any]:
-    cleaned = _strip_json_fence(text)
     try:
-        data = json.loads(cleaned)
-    except json.JSONDecodeError:
-        start = cleaned.find("{")
-        end = cleaned.rfind("}")
-        if start < 0 or end <= start:
+        return parse_json_object(text)
+    except ValueError as exc:  # includes JSONDecodeError
+        if isinstance(exc, json.JSONDecodeError):
             raise
-        data = json.loads(cleaned[start : end + 1])
-    if not isinstance(data, dict):
-        raise OpenAIClientError("Structured response JSON must be an object")
-    return data
+        raise OpenAIClientError(str(exc)) from exc
+
+
+@dataclass(frozen=True)
+class RequestOptions:
+    """Per-request knobs. Defaults reproduce the baseline request exactly."""
+
+    stage: str = "analyze"
+    max_tokens: Optional[int] = None
+    max_tokens_ceiling: Optional[int] = None
+    # auto: Responses → strict schema (json_object fallback); Chat → json_object
+    response_format: str = "auto"
+    json_schema: Optional[dict[str, Any]] = None
+    embed_schema_in_prompt: bool = True
+    image_max_side: Optional[int] = 2048
+    trim_whitespace: bool = False
+    stream: bool = False
+
+    def fingerprint(self) -> dict[str, Any]:
+        data = asdict(self)
+        data.pop("stage", None)
+        data.pop("stream", None)
+        if data.get("json_schema") is not None:
+            data["json_schema"] = stable_hash(data["json_schema"])[:16]
+        return data
+
+
+DEFAULT_OPTIONS = RequestOptions()
+
+
+def _status_code(exc: BaseException) -> Optional[int]:
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    return status if isinstance(status, int) else None
 
 
 class OpenAIVisionClient:
@@ -84,9 +107,15 @@ class OpenAIVisionClient:
         self.config = config
         self.api_calls = 0
         self.cache_hits = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.truncations = 0
+        self.repairs = 0
         self._client = None
         self._stats_lock = threading.Lock()
         self._client_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ setup
 
     def _get_client(self):
         if self._client is None:
@@ -98,6 +127,9 @@ class OpenAIVisionClient:
                     kwargs: dict[str, Any] = {
                         "api_key": self.config.openai_api_key,
                         "timeout": self.config.request_timeout_s,
+                        # Retries are handled below so they are counted, use one
+                        # policy, and do not multiply with the SDK's own retries.
+                        "max_retries": 0,
                     }
                     base_url = getattr(self.config, "base_url", None)
                     if base_url:
@@ -112,6 +144,8 @@ class OpenAIVisionClient:
                     )
         return self._client
 
+    # ------------------------------------------------------------------ cache
+
     def _cache_path(self, key: str) -> Path:
         # Namespace by backend + model so OpenAI and Qwen caches never collide.
         backend = str(getattr(self.config, "backend", "openai") or "openai")
@@ -120,41 +154,65 @@ class OpenAIVisionClient:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def _read_cache(self, key: str, name: str) -> Optional[dict]:
+    def _cache_file(self, key: str, name: str, content_hash: str | None) -> Path:
+        prefix = f"{content_hash[:20]}_" if content_hash else ""
+        return self._cache_path(key) / f"{prefix}{name}"
+
+    def _read_cache(self, key: str, name: str, content_hash: str | None = None) -> Optional[dict]:
         if not self.config.use_cache:
             return None
-        path = self._cache_path(key) / name
+        path = self._cache_file(key, name, content_hash)
         if path.exists():
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError):
+                logger.warning("Unreadable cache entry %s; ignoring", path)
+                return None
             with self._stats_lock:
                 self.cache_hits += 1
-            logger.info("Cache hit: %s/%s", key, name)
-            return json.loads(path.read_text())
+            logger.info("Cache hit: %s/%s", key, path.name)
+            return data
         return None
 
-    def _write_cache(self, key: str, name: str, data: dict) -> None:
+    def _write_cache(self, key: str, name: str, data: dict, content_hash: str | None = None) -> None:
         if not self.config.use_cache:
             return
-        path = self._cache_path(key) / name
-        path.write_text(json.dumps(data, indent=2))
+        path = self._cache_file(key, name, content_hash)
+        tmp = path.with_suffix(path.suffix + f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(data, indent=2))
+        tmp.replace(path)
+
+    def content_hash(
+        self,
+        *,
+        prompt: str,
+        system: str | None,
+        schema_model: Type[BaseModel],
+        images: list[PreparedImage],
+        options: RequestOptions,
+    ) -> str:
+        """Cache key covering everything that can change the model output."""
+        return stable_hash(
+            CACHE_KEY_VERSION,
+            getattr(self.config, "backend", "openai"),
+            self.config.model,
+            float(getattr(self.config, "temperature", 0.0)),
+            system or "",
+            prompt,
+            schema_model.__name__,
+            schema_model.model_json_schema(),
+            [img.sha256 for img in images],
+            options.fingerprint(),
+        )
+
+    # ------------------------------------------------------------------ images
 
     @staticmethod
     def encode_image(image: np.ndarray | Path | str, max_side: int = 2048) -> str:
-        if isinstance(image, (str, Path)):
-            with Image.open(image) as im:
-                im = im.convert("RGB")
-                arr = np.asarray(im)
-        else:
-            arr = image
-        h, w = arr.shape[:2]
-        scale = min(1.0, max_side / max(h, w))
-        if scale < 1.0:
-            nh, nw = int(h * scale), int(w * scale)
-            im = Image.fromarray(arr).resize((nw, nh), Image.Resampling.LANCZOS)
-        else:
-            im = Image.fromarray(arr)
-        buf = io.BytesIO()
-        im.save(buf, format="PNG")
-        return base64.b64encode(buf.getvalue()).decode("ascii")
+        """Base64 PNG (kept for backwards compatibility)."""
+        return prepare_image(image, max_side=max_side).b64
+
+    # ------------------------------------------------------------------ public
 
     def analyze_structured(
         self,
@@ -165,106 +223,210 @@ class OpenAIVisionClient:
         cache_key: str,
         cache_name: str,
         system: str | None = None,
+        options: RequestOptions | None = None,
+        parse: Callable[[dict[str, Any]], T] | None = None,
     ) -> T:
-        cached = self._read_cache(cache_key, cache_name)
+        """Run one structured request (cached) and return a validated model.
+
+        ``parse`` converts the raw JSON dict into ``schema_model`` (defaults
+        to ``schema_model.model_validate``); compact mode passes its
+        deterministic expander here.
+        """
+        opts = options or DEFAULT_OPTIONS
+        parse_fn = parse or schema_model.model_validate
+        prepared = [
+            prepare_image(img, max_side=opts.image_max_side, trim_whitespace=opts.trim_whitespace)
+            for img in images
+        ]
+        chash = self.content_hash(
+            prompt=prompt, system=system, schema_model=schema_model,
+            images=prepared, options=opts,
+        )
+
+        cached = self._read_cache(cache_key, cache_name, chash)
         if cached is not None:
             try:
-                return schema_model.model_validate(cached)
-            except ValidationError:
+                return parse_fn(cached)
+            except (ValidationError, TypeError, ValueError):
                 logger.warning("Cached payload failed validation; refetching")
 
-        raw = self._call_responses(
-            prompt=prompt,
-            schema_model=schema_model,
-            images=images,
-            system=system,
+        raw = self._call_with_budget(
+            prompt=prompt, schema_model=schema_model, images=prepared,
+            system=system, options=opts,
         )
-        self._write_cache(cache_key, cache_name, raw)
         try:
-            return schema_model.model_validate(raw)
-        except ValidationError as exc:
+            result = parse_fn(raw)
+        except (ValidationError, TypeError, ValueError) as exc:
             logger.warning("Structured validation failed: %s; attempting repair", exc)
-            repair = self._call_responses(
+            with self._stats_lock:
+                self.repairs += 1
+            raw = self._call_with_budget(
                 prompt=(
                     "Return corrected JSON matching the required schema. "
                     f"Validation errors: {exc}\n\nPrevious JSON:\n{json.dumps(raw)}"
                 ),
                 schema_model=schema_model,
-                images=images[:1],
+                images=prepared[:1],
                 system=system,
+                options=opts,
             )
-            self._write_cache(cache_key, cache_name, repair)
-            return schema_model.model_validate(repair)
+            result = parse_fn(raw)
+        self._write_cache(cache_key, cache_name, raw, chash)
+        return result
 
-    def _call_responses(
+    # ------------------------------------------------------------------ calls
+
+    def _call_with_budget(
         self,
         *,
         prompt: str,
         schema_model: Type[BaseModel],
-        images: list[np.ndarray | Path | str],
+        images: list[PreparedImage],
         system: str | None,
+        options: RequestOptions,
     ) -> dict[str, Any]:
-        return self._call_with_retries(
-            prompt=prompt,
-            schema_model=schema_model,
-            images=images,
-            system=system,
-        )
+        """Call; on truncation escalate ``max_tokens`` once (never accept partial JSON)."""
+        try:
+            return self._call_with_retries(
+                prompt=prompt, schema_model=schema_model, images=images,
+                system=system, options=options,
+            )
+        except TruncatedOutputError as exc:
+            with self._stats_lock:
+                self.truncations += 1
+            current = options.max_tokens
+            ceiling = options.max_tokens_ceiling
+            if current is None or ceiling is None or ceiling <= current:
+                raise OpenAIClientError(
+                    f"Model output truncated at max_tokens={current}; refusing partial JSON"
+                ) from exc
+            bigger = min(ceiling, current * 2)
+            logger.warning(
+                "Output truncated at max_tokens=%s; retrying once with %s", current, bigger
+            )
+            escalated = RequestOptions(**{**asdict(options), "max_tokens": bigger})
+            try:
+                return self._call_with_retries(
+                    prompt=prompt, schema_model=schema_model, images=images,
+                    system=system, options=escalated,
+                )
+            except TruncatedOutputError as exc2:
+                with self._stats_lock:
+                    self.truncations += 1
+                raise OpenAIClientError(
+                    f"Model output truncated at max_tokens={bigger}; refusing partial JSON"
+                ) from exc2
+
+    def _call_responses(self, **kwargs) -> dict[str, Any]:  # pragma: no cover - compat
+        kwargs.setdefault("options", DEFAULT_OPTIONS)
+        imgs = kwargs.get("images") or []
+        kwargs["images"] = [i if isinstance(i, PreparedImage) else prepare_image(i) for i in imgs]
+        return self._call_with_retries(**kwargs)
 
     def _uses_chat_completions(self) -> bool:
         style = getattr(self.config, "api_style", "responses")
         backend = getattr(self.config, "backend", "openai")
         return style == "chat_completions" or backend == "qwen"
 
-    @retry(
-        reraise=True,
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(multiplier=1, min=2, max=30),
-        retry=(
-            retry_if_exception_type((OpenAIClientError, TimeoutError, ConnectionError))
-            | retry_if_exception(_is_rate_limit_error)
-        ),
-    )
     def _call_with_retries(
         self,
         *,
         prompt: str,
         schema_model: Type[BaseModel],
-        images: list[np.ndarray | Path | str],
+        images: list[PreparedImage],
         system: str | None,
+        options: RequestOptions = DEFAULT_OPTIONS,
+    ) -> dict[str, Any]:
+        attempts = max(1, int(getattr(self.config, "max_api_retries", 3) or 3))
+        last_exc: BaseException | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._call_once(
+                    prompt=prompt, schema_model=schema_model, images=images,
+                    system=system, options=options, attempt=attempt,
+                )
+            except TruncatedOutputError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - classified below
+                retryable = isinstance(exc, OpenAIClientError) or is_transient_error(exc) \
+                    or is_rate_limit_error(exc)
+                last_exc = exc
+                if not retryable or attempt >= attempts:
+                    raise
+                wait_s = retry_wait_seconds(attempt)
+                logger.warning(
+                    "LLM request failed (attempt %d/%d, %s); retry in %.1fs",
+                    attempt, attempts, type(exc).__name__, wait_s,
+                )
+                time.sleep(wait_s)
+        assert last_exc is not None
+        raise last_exc
+
+    def _call_once(
+        self,
+        *,
+        prompt: str,
+        schema_model: Type[BaseModel],
+        images: list[PreparedImage],
+        system: str | None,
+        options: RequestOptions,
+        attempt: int = 1,
     ) -> dict[str, Any]:
         sem = inference_concurrency_semaphore()
+        t_wait = time.time()
         acquired = sem.acquire(timeout=float(self.config.request_timeout_s) + 30.0)
         if not acquired:
             raise OpenAIClientError(
                 "Timed out waiting for an LLM concurrency slot "
                 f"(LLM_MAX_CONCURRENCY={getattr(self.config, 'max_concurrency', '?')})"
             )
+        record = CallRecord(
+            stage=options.stage,
+            backend=str(getattr(self.config, "backend", "openai")),
+            model=str(self.config.model),
+            api_style="chat_completions" if self._uses_chat_completions() else "responses",
+            queue_wait_s=round(time.time() - t_wait, 4),
+            max_tokens=options.max_tokens,
+            response_format=options.response_format,
+            attempt=attempt,
+            image_count=len(images),
+            image_bytes=sum(len(i.png_bytes) for i in images),
+            image_pixels=sum(i.width * i.height for i in images),
+        )
         try:
             if self._uses_chat_completions():
                 return self._call_chat_completions(
-                    prompt=prompt,
-                    schema_model=schema_model,
-                    images=images,
-                    system=system,
+                    prompt=prompt, schema_model=schema_model, images=images,
+                    system=system, options=options, record=record,
                 )
             return self._call_openai_responses(
-                prompt=prompt,
-                schema_model=schema_model,
-                images=images,
-                system=system,
+                prompt=prompt, schema_model=schema_model, images=images,
+                system=system, options=options, record=record,
             )
+        except Exception as exc:
+            record.ok = False
+            record.error = f"{type(exc).__name__}: {str(exc)[:200]}"
+            raise
         finally:
             sem.release()
+            with self._stats_lock:
+                self.prompt_tokens += record.prompt_tokens or 0
+                self.completion_tokens += record.completion_tokens or 0
+            get_trace().add(record)
+
+    # ------------------------------------------------------------------ Responses
 
     def _call_openai_responses(
         self,
         *,
         prompt: str,
         schema_model: Type[BaseModel],
-        images: list[np.ndarray | Path | str],
+        images: list[PreparedImage],
         system: str | None,
+        options: RequestOptions = DEFAULT_OPTIONS,
+        record: CallRecord | None = None,
     ) -> dict[str, Any]:
+        record = record or CallRecord()
         client = self._get_client()
         # Ensure prompts mention JSON for json_object fallback compatibility.
         user_text = prompt
@@ -272,102 +434,126 @@ class OpenAIVisionClient:
             user_text = user_text.rstrip() + "\n\nRespond with JSON only."
 
         content: list[dict[str, Any]] = [{"type": "input_text", "text": user_text}]
-        for img in images:
-            b64 = self.encode_image(img)
-            content.append(
-                {
-                    "type": "input_image",
-                    "image_url": f"data:image/png;base64,{b64}",
-                }
-            )
+        for img in _as_prepared(images):
+            content.append({"type": "input_image", "image_url": img.data_url})
 
-        schema = to_openai_strict_schema(schema_model.model_json_schema())
         body_input: list[dict[str, Any]] = []
         if system:
             sys_text = system
             if "json" not in sys_text.lower():
                 sys_text = sys_text.rstrip() + " Always respond with valid JSON."
             body_input.append(
-                {
-                    "role": "system",
-                    "content": [{"type": "input_text", "text": sys_text}],
-                }
+                {"role": "system", "content": [{"type": "input_text", "text": sys_text}]}
             )
         body_input.append({"role": "user", "content": content})
+
+        fmt = options.response_format
+        if fmt == "auto":
+            text_format: dict[str, Any] | None = {
+                "type": "json_schema",
+                "name": schema_model.__name__,
+                "schema": to_openai_strict_schema(schema_model.model_json_schema()),
+                "strict": True,
+            }
+        elif fmt == "json_schema":
+            text_format = {
+                "type": "json_schema",
+                "name": schema_model.__name__,
+                "schema": options.json_schema
+                or to_openai_strict_schema(schema_model.model_json_schema()),
+                "strict": options.json_schema is None,
+            }
+        elif fmt == "json_object":
+            text_format = {"type": "json_object"}
+        else:
+            text_format = None
+
+        create_kwargs: dict[str, Any] = {
+            "model": self.config.model,
+            "input": body_input,
+            "temperature": float(getattr(self.config, "temperature", 0.0)),
+        }
+        if text_format is not None:
+            create_kwargs["text"] = {"format": text_format}
+        if options.max_tokens:
+            create_kwargs["max_output_tokens"] = int(options.max_tokens)
 
         with self._stats_lock:
             self.api_calls += 1
             call_no = self.api_calls
         t0 = time.time()
-        temperature = float(getattr(self.config, "temperature", 0.0))
         try:
-            response = client.responses.create(
-                model=self.config.model,
-                input=body_input,
-                temperature=temperature,
-                text={
-                    "format": {
-                        "type": "json_schema",
-                        "name": schema_model.__name__,
-                        "schema": schema,
-                        "strict": True,
-                    }
-                },
-            )
+            response = client.responses.create(**create_kwargs)
         except Exception as exc:
-            if _is_rate_limit_error(exc):
+            if is_rate_limit_error(exc) or is_transient_error(exc):
                 raise OpenAIClientError(str(exc)) from exc
-            logger.error("OpenAI strict schema request failed: %s", exc)
-            # Fallback: json_object mode (requires 'json' in input — already ensured)
+            if text_format is None or text_format.get("type") == "json_object":
+                raise OpenAIClientError(str(exc)) from exc
+            logger.error("OpenAI structured request failed: %s; json_object fallback", exc)
+            create_kwargs["text"] = {"format": {"type": "json_object"}}
             try:
-                response = client.responses.create(
-                    model=self.config.model,
-                    input=body_input,
-                    temperature=temperature,
-                    text={"format": {"type": "json_object"}},
-                )
+                response = client.responses.create(**create_kwargs)
             except Exception as exc2:
                 raise OpenAIClientError(str(exc2)) from exc2
 
-        elapsed = time.time() - t0
+        record.latency_s = round(time.time() - t0, 4)
+        record.prompt_tokens, record.completion_tokens = usage_tokens(
+            getattr(response, "usage", None)
+        )
+        status = getattr(response, "status", None)
+        details = getattr(response, "incomplete_details", None)
+        reason = getattr(details, "reason", None) if details is not None else None
+        if isinstance(status, str) and status == "incomplete" and reason == "max_output_tokens":
+            record.finish_reason = "length"
+            raise TruncatedOutputError(
+                "Responses output hit max_output_tokens", max_tokens=options.max_tokens
+            )
+        record.finish_reason = status if isinstance(status, str) else None
         logger.info(
-            "LLM Responses call #%d completed in %.1fs (model=%s)",
-            call_no,
-            elapsed,
-            self.config.model,
+            "LLM Responses call #%d completed in %.1fs (model=%s tokens_in=%s tokens_out=%s)",
+            call_no, record.latency_s, self.config.model,
+            record.prompt_tokens, record.completion_tokens,
         )
         text = _extract_output_text(response)
+        record.output_chars = len(text)
         try:
             return _parse_json_text(text)
         except (json.JSONDecodeError, OpenAIClientError) as exc:
             raise OpenAIClientError(f"Non-JSON response: {text[:500]}") from exc
+
+    # ------------------------------------------------------------------ Chat
 
     def _call_chat_completions(
         self,
         *,
         prompt: str,
         schema_model: Type[BaseModel],
-        images: list[np.ndarray | Path | str],
+        images: list[PreparedImage],
         system: str | None,
+        options: RequestOptions = DEFAULT_OPTIONS,
+        record: CallRecord | None = None,
     ) -> dict[str, Any]:
         """Chat Completions path used by Qwen/vLLM and OpenAI-compatible proxies.
 
-        Preserves the same prompts and Pydantic schemas. Structured output is
-        requested via response_format=json_object; the schema is embedded in the
-        system prompt so local servers without OpenAI strict mode still comply.
+        Baseline: ``response_format=json_object`` with the full schema embedded
+        in the system prompt. ``options`` can switch to guided decoding
+        (``json_schema``), drop the embedded schema, and bound generation.
         """
+        record = record or CallRecord()
         client = self._get_client()
-        schema = schema_model.model_json_schema()
-        schema_text = json.dumps(to_openai_strict_schema(schema), indent=2)
 
         sys_parts: list[str] = []
         if system:
             sys_parts.append(system.rstrip())
-        sys_parts.append(
-            "Respond with a single JSON object only — no markdown fences, "
-            "no commentary. The JSON must match this schema:\n"
-            f"{schema_text}"
-        )
+        if options.embed_schema_in_prompt:
+            schema_text = json.dumps(
+                to_openai_strict_schema(schema_model.model_json_schema()), indent=2
+            )
+            sys_parts.append(
+                "Respond with a single JSON object only — no markdown fences, "
+                "no commentary. The JSON must match this schema:\n"
+                f"{schema_text}"
+            )
         system_text = "\n\n".join(sys_parts)
 
         user_text = prompt
@@ -375,42 +561,50 @@ class OpenAIVisionClient:
             user_text = user_text.rstrip() + "\n\nRespond with JSON only."
 
         user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-        for img in images:
-            b64 = self.encode_image(img)
-            user_content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/png;base64,{b64}"},
-                }
-            )
+        for img in _as_prepared(images):
+            user_content.append({"type": "image_url", "image_url": {"url": img.data_url}})
 
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_text},
-            {"role": "user", "content": user_content},
-        ]
-
-        with self._stats_lock:
-            self.api_calls += 1
-            call_no = self.api_calls
-        t0 = time.time()
-        temperature = float(getattr(self.config, "temperature", 0.0))
+        messages: list[dict[str, Any]] = []
+        if system_text:
+            messages.append({"role": "system", "content": system_text})
+        messages.append({"role": "user", "content": user_content})
 
         create_kwargs: dict[str, Any] = {
             "model": self.config.model,
             "messages": messages,
-            "temperature": temperature,
-            "response_format": {"type": "json_object"},
+            "temperature": float(getattr(self.config, "temperature", 0.0)),
         }
-        # Qwen3.5 may emit chain-of-thought unless thinking is disabled.
+        fmt = options.response_format
+        if fmt in ("auto", "json_object"):
+            create_kwargs["response_format"] = {"type": "json_object"}
+        elif fmt == "json_schema":
+            create_kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_model.__name__,
+                    "schema": options.json_schema
+                    or to_openai_strict_schema(schema_model.model_json_schema()),
+                    "strict": False,
+                },
+            }
+        if options.max_tokens:
+            create_kwargs["max_tokens"] = int(options.max_tokens)
+        # Qwen3.x may emit chain-of-thought unless thinking is disabled.
         if getattr(self.config, "backend", None) == "qwen":
             create_kwargs["extra_body"] = {
                 "chat_template_kwargs": {"enable_thinking": False}
             }
 
+        with self._stats_lock:
+            self.api_calls += 1
+            call_no = self.api_calls
+        t0 = time.time()
         try:
-            response = client.chat.completions.create(**create_kwargs)
+            text, finish, usage, ttft = self._chat_create(client, create_kwargs, options, t0)
         except Exception as exc:
-            if _is_rate_limit_error(exc):
+            if is_rate_limit_error(exc) or is_transient_error(exc):
+                raise OpenAIClientError(str(exc)) from exc
+            if "response_format" not in create_kwargs:
                 raise OpenAIClientError(str(exc)) from exc
             # Some servers reject response_format; retry without it.
             logger.warning(
@@ -419,36 +613,72 @@ class OpenAIVisionClient:
             )
             create_kwargs.pop("response_format", None)
             try:
-                response = client.chat.completions.create(**create_kwargs)
+                text, finish, usage, ttft = self._chat_create(client, create_kwargs, options, t0)
             except Exception as exc2:
                 raise OpenAIClientError(str(exc2)) from exc2
 
-        elapsed = time.time() - t0
-        usage = getattr(response, "usage", None)
-        usage_note = ""
-        if usage is not None:
-            usage_note = (
-                f" tokens_in={getattr(usage, 'prompt_tokens', '?')}"
-                f" tokens_out={getattr(usage, 'completion_tokens', '?')}"
-            )
+        record.latency_s = round(time.time() - t0, 4)
+        record.ttft_s = None if ttft is None else round(ttft, 4)
+        record.prompt_tokens, record.completion_tokens = usage_tokens(usage)
+        record.finish_reason = finish if isinstance(finish, str) else None
+        record.output_chars = len(text or "")
         logger.info(
-            "LLM Chat Completions call #%d completed in %.1fs (model=%s)%s",
-            call_no,
-            elapsed,
-            self.config.model,
-            usage_note,
+            "LLM Chat Completions call #%d completed in %.1fs (model=%s)"
+            " tokens_in=%s tokens_out=%s finish=%s",
+            call_no, record.latency_s, self.config.model,
+            record.prompt_tokens, record.completion_tokens, record.finish_reason,
         )
-
-        try:
-            text = response.choices[0].message.content or ""
-        except (AttributeError, IndexError, TypeError) as exc:
-            raise OpenAIClientError(f"Unexpected chat response shape: {response!r}") from exc
-        if not str(text).strip():
+        if record.finish_reason == "length":
+            raise TruncatedOutputError(
+                f"Chat output hit max_tokens={options.max_tokens}",
+                partial_text=str(text or ""),
+                max_tokens=options.max_tokens,
+            )
+        if not str(text or "").strip():
             raise OpenAIClientError("Empty response from chat completions endpoint")
         try:
             return _parse_json_text(str(text))
         except (json.JSONDecodeError, OpenAIClientError) as exc:
             raise OpenAIClientError(f"Non-JSON response: {str(text)[:500]}") from exc
+
+    @staticmethod
+    def _chat_create(client, create_kwargs: dict[str, Any], options: RequestOptions, t0: float):
+        """Return (text, finish_reason, usage, ttft_seconds)."""
+        if not options.stream:
+            response = client.chat.completions.create(**create_kwargs)
+            try:
+                choice = response.choices[0]
+                text = choice.message.content or ""
+            except (AttributeError, IndexError, TypeError) as exc:
+                raise OpenAIClientError(
+                    f"Unexpected chat response shape: {response!r}"
+                ) from exc
+            return text, getattr(choice, "finish_reason", None), getattr(response, "usage", None), None
+
+        stream = client.chat.completions.create(
+            **create_kwargs, stream=True, stream_options={"include_usage": True}
+        )
+        parts: list[str] = []
+        finish = None
+        usage = None
+        ttft: float | None = None
+        for chunk in stream:
+            if getattr(chunk, "usage", None) is not None:
+                usage = chunk.usage
+            for choice in getattr(chunk, "choices", None) or []:
+                delta = getattr(choice, "delta", None)
+                piece = getattr(delta, "content", None) if delta is not None else None
+                if piece:
+                    if ttft is None:
+                        ttft = time.time() - t0
+                    parts.append(piece)
+                if getattr(choice, "finish_reason", None):
+                    finish = choice.finish_reason
+        return "".join(parts), finish, usage, ttft
+
+
+def _as_prepared(images: list[Any]) -> list[PreparedImage]:
+    return [i if isinstance(i, PreparedImage) else prepare_image(i) for i in images]
 
 
 def _extract_output_text(response: Any) -> str:

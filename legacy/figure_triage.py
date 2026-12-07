@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -81,7 +82,29 @@ Rules:
 """
 
 
-def build_xrd_classify_user_prompt(*, caption: str | None = None) -> str:
+# Experimental compact classify (opt-in via XRD_CLASSIFY_COMPACT / optimized
+# profile): same decision rules, but no free-text "reason" field -- the reason
+# is never persisted to figure_analysis.json, yet it costs ~15-30 generated
+# tokens on every crop (several seconds each on a bandwidth-bound local GPU).
+XRD_CLASSIFY_COMPACT_PROMPT_VERSION = "v4_compact"
+XRD_CLASSIFY_COMPACT_MAX_TOKENS = 32
+
+XRD_CLASSIFY_COMPACT_USER_PROMPT = """\
+Inspect this cropped figure image. Return only minified JSON:
+{"is_xrd":true|false,"confidence":"high"|"low"}
+
+- is_xrd=true if the image is or includes an X-ray / powder diffraction
+  (XRD, PXRD, Rietveld, 2θ) plot; if ANY panel may be XRD, true.
+- false for clear SEM/TEM/FTIR/XPS/Raman, photos, schematics, tables.
+- confidence "low" when ambiguous (atypical, low-res, unclear panels, stick
+  patterns, caption/image conflict). Low-confidence crops are kept.
+- Weigh the caption with the image; prefer the image on clear conflict.
+"""
+
+
+def build_xrd_classify_user_prompt(
+    *, caption: str | None = None, compact: bool = False
+) -> str:
     """Assemble the XRD classify user prompt with optional caption context."""
     from figure_analysis.caption_hints import (
         caption_hint_prompt_clause,
@@ -89,7 +112,8 @@ def build_xrd_classify_user_prompt(*, caption: str | None = None) -> str:
     )
 
     caption_clean = (caption or "").strip()
-    parts = [XRD_CLASSIFY_USER_PROMPT.rstrip()]
+    base = XRD_CLASSIFY_COMPACT_USER_PROMPT if compact else XRD_CLASSIFY_USER_PROMPT
+    parts = [base.rstrip()]
     if caption_clean:
         parts.append(f"\n\nFigure caption:\n{caption_clean}\n")
         hint_clause = caption_hint_prompt_clause(caption_xrd_hint(caption_clean))
@@ -372,22 +396,26 @@ def digitization_route(result: FigureTriageResult) -> DigitizationRoute:
     return "reject"
 
 
-def _encode_image_png_b64(image_bgr: np.ndarray) -> str:
+def _encode_png_bytes(image_bgr: np.ndarray) -> bytes:
     ok, buf = cv2.imencode(".png", image_bgr)
     if not ok:
         raise ValueError("Failed to encode image for triage request")
-    return base64.b64encode(buf.tobytes()).decode("ascii")
+    return buf.tobytes()
+
+
+def _encode_image_png_b64(image_bgr: np.ndarray) -> str:
+    return base64.b64encode(_encode_png_bytes(image_bgr)).decode("ascii")
 
 
 def _parse_json_content(content: str) -> dict[str, Any]:
-    text = content.strip()
-    fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.DOTALL | re.IGNORECASE)
-    if fence:
-        text = fence.group(1).strip()
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("Triage response must be a JSON object")
-    return data
+    from figure_analysis.llm_transport import parse_json_object
+
+    try:
+        return parse_json_object(content)
+    except json.JSONDecodeError:
+        raise
+    except ValueError as exc:
+        raise ValueError("Triage response must be a JSON object") from exc
 
 
 def _parse_curve_labels(raw_labels: Any) -> list[CurveLabelHint]:
@@ -543,10 +571,7 @@ def _sha256_bytes(data: bytes) -> str:
 
 def _image_content_hash(image_bgr: np.ndarray) -> str:
     """Stable hash of PNG-encoded pixels (independent of filesystem path)."""
-    ok, buf = cv2.imencode(".png", image_bgr)
-    if not ok:
-        raise ValueError("Failed to encode image for cache key")
-    return _sha256_bytes(buf.tobytes())
+    return _sha256_bytes(_encode_png_bytes(image_bgr))
 
 
 def _caption_hash(caption: str | None) -> str:
@@ -579,7 +604,9 @@ def _read_vision_cache(path: Path) -> dict[str, Any] | None:
 
 def _write_vision_cache(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp.replace(path)
 
 
 def _retry_wait_seconds(attempt: int, *, retry_after: float | None = None) -> float:
@@ -612,6 +639,10 @@ def _openai_chat_json(
     http_post: HttpPost | None = None,
     missing_key_message: str = "Missing OPENAI_API_KEY",
     max_retries: int = 3,
+    max_tokens: int | None = None,
+    png_bytes: bytes | None = None,
+    stage: str = "classify",
+    metrics_tokens_sink: Callable[[Any], None] | None = None,
 ) -> dict[str, Any]:
     """POST a vision chat.completions request and return parsed JSON content.
 
@@ -642,7 +673,9 @@ def _openai_chat_json(
         effective_timeout = float(endpoint.timeout_s)
     attempts = max(1, int(max_retries if max_retries != 3 else resolve_max_retries()))
 
-    b64 = _encode_image_png_b64(image_bgr)
+    if png_bytes is None:
+        png_bytes = _encode_png_bytes(image_bgr)
+    b64 = base64.b64encode(png_bytes).decode("ascii")
 
     body: dict[str, Any] = {
         "model": model_name,
@@ -662,22 +695,48 @@ def _openai_chat_json(
             },
         ],
     }
+    if max_tokens:
+        body["max_tokens"] = int(max_tokens)
     if endpoint.backend == "qwen":
         body["chat_template_kwargs"] = {"enable_thinking": False}
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
-    post = http_post or requests.post
+    from figure_analysis.llm_transport import (
+        CallRecord,
+        get_trace,
+        shared_requests_session,
+        usage_tokens,
+    )
+
+    # Pooled keep-alive session (one per base URL) instead of a fresh TCP/TLS
+    # connection per request; tests inject ``http_post``.
+    post = http_post or shared_requests_session(url_base).post
     last_exc: Exception | None = None
     sem = inference_concurrency_semaphore()
 
     for attempt in range(attempts):
+        t_wait = time.time()
         acquired = sem.acquire(timeout=effective_timeout + 30.0)
         if not acquired:
             raise RuntimeError(
                 "Timed out waiting for an LLM concurrency slot during triage/classify"
             )
+        record = CallRecord(
+            stage=stage,
+            backend=endpoint.backend,
+            model=model_name,
+            api_style="chat_completions",
+            queue_wait_s=round(time.time() - t_wait, 4),
+            max_tokens=max_tokens,
+            response_format="json_object",
+            attempt=attempt + 1,
+            image_count=1,
+            image_bytes=len(png_bytes),
+            image_pixels=int(image_bgr.shape[0] * image_bgr.shape[1]),
+        )
+        t_call = time.time()
         try:
             try:
                 response = post(
@@ -688,6 +747,8 @@ def _openai_chat_json(
                 )
             except (requests.Timeout, requests.ConnectionError) as exc:
                 last_exc = exc
+                record.ok = False
+                record.error = f"{type(exc).__name__}: {str(exc)[:200]}"
                 if attempt + 1 >= attempts:
                     raise
                 wait_s = _retry_wait_seconds(attempt)
@@ -703,6 +764,8 @@ def _openai_chat_json(
 
             status = int(getattr(response, "status_code", 0) or 0)
             if status in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
+                record.ok = False
+                record.error = f"HTTP {status}"
                 wait_s = _retry_wait_seconds(
                     attempt, retry_after=_response_retry_after_s(response)
                 )
@@ -719,14 +782,30 @@ def _openai_chat_json(
             response.raise_for_status()
             data = response.json()
             try:
-                content = data["choices"][0]["message"]["content"]
+                choice = data["choices"][0]
+                content = choice["message"]["content"]
             except (KeyError, IndexError, TypeError) as exc:
                 raise ValueError(f"Unexpected LLM response shape: {data!r}") from exc
             if not isinstance(content, str):
                 raise ValueError("LLM message content must be a string")
+            if isinstance(data, dict):
+                record.prompt_tokens, record.completion_tokens = usage_tokens(
+                    data.get("usage")
+                )
+            if isinstance(choice, dict) and isinstance(choice.get("finish_reason"), str):
+                record.finish_reason = choice["finish_reason"]
+            record.output_chars = len(content)
             return _parse_json_content(content)
+        except Exception as exc:
+            record.ok = False
+            record.error = f"{type(exc).__name__}: {str(exc)[:200]}"
+            raise
         finally:
+            record.latency_s = round(time.time() - t_call, 4)
             sem.release()
+            get_trace().add(record)
+            if metrics_tokens_sink is not None and record.ok:
+                metrics_tokens_sink(record)
 
     if last_exc is not None:
         raise last_exc
@@ -771,6 +850,31 @@ def _effective_use_cache(
     return _cache_enabled(None)
 
 
+def _metrics_token_sink(metrics: Any | None, stage: str):
+    if metrics is None or not hasattr(metrics, "add_stage"):
+        return None
+
+    def sink(record: Any) -> None:
+        metrics.add_stage(
+            stage,
+            prompt_tokens=record.prompt_tokens or 0,
+            completion_tokens=record.completion_tokens or 0,
+        )
+
+    return sink
+
+
+def _resolve_classify_compact(compact: bool | None) -> bool:
+    if compact is not None:
+        return bool(compact)
+    try:
+        from figure_analysis.analysis_settings import AnalysisSettings
+
+        return AnalysisSettings.resolve().classify_compact
+    except Exception:  # pragma: no cover - misconfigured env must not break classify
+        return False
+
+
 def call_openai_xrd_classify(
     image_bgr: np.ndarray,
     *,
@@ -783,6 +887,7 @@ def call_openai_xrd_classify(
     use_cache: bool | None = None,
     max_side: int | None = None,
     metrics: Any | None = None,
+    compact: bool | None = None,
 ) -> XrdClassifyResult:
     """Call an OpenAI-compatible vision endpoint for XRD vs non-XRD classification."""
     from figure_analysis.llm_backend import resolve_chat_connection
@@ -790,14 +895,19 @@ def call_openai_xrd_classify(
     _, _, model_name = resolve_chat_connection(
         api_key=api_key, base_url=base_url, model=model, purpose="triage"
     )
+    use_compact = _resolve_classify_compact(compact)
     vision_bgr = _prepare_classify_image(image_bgr, max_side=max_side)
     cache_on = _effective_use_cache(use_cache, http_post=http_post)
+    # Encode once: the same PNG bytes feed the cache key and the request.
+    png_bytes = _encode_png_bytes(vision_bgr)
     # Hash the (possibly downscaled) pixels so cache keys match the API input.
     cache_path = _vision_disk_cache_path(
         kind="xrd_classify",
-        image_hash=_image_content_hash(vision_bgr),
+        image_hash=_sha256_bytes(png_bytes),
         model=model_name,
-        prompt_version=XRD_CLASSIFY_PROMPT_VERSION,
+        prompt_version=(
+            XRD_CLASSIFY_COMPACT_PROMPT_VERSION if use_compact else XRD_CLASSIFY_PROMPT_VERSION
+        ),
         caption_hash=_caption_hash(caption),
     )
     t0 = time.time()
@@ -812,13 +922,17 @@ def call_openai_xrd_classify(
     payload = _openai_chat_json(
         vision_bgr,
         system_prompt=XRD_CLASSIFY_SYSTEM_PROMPT,
-        user_prompt=build_xrd_classify_user_prompt(caption=caption),
+        user_prompt=build_xrd_classify_user_prompt(caption=caption, compact=use_compact),
         api_key=api_key,
         base_url=base_url,
         model=model_name,
         timeout_s=timeout_s,
         http_post=http_post,
         missing_key_message="Missing OPENAI_API_KEY for XRD classification",
+        max_tokens=XRD_CLASSIFY_COMPACT_MAX_TOKENS if use_compact else None,
+        png_bytes=png_bytes,
+        stage="classify",
+        metrics_tokens_sink=_metrics_token_sink(metrics, "classify"),
     )
     result = parse_xrd_classify_payload(payload)
     if cache_on:
@@ -839,10 +953,12 @@ def classify_xrd_figure_image(
     use_cache: bool | None = None,
     max_side: int | None = None,
     metrics: Any | None = None,
+    compact: bool | None = None,
 ) -> XrdClassifyResult:
     """Classify whether a figure image is XRD-related via OpenAI vision."""
     return call_openai_xrd_classify(
         _load_bgr_image(image),
+        compact=compact,
         caption=caption,
         api_key=api_key,
         base_url=base_url,

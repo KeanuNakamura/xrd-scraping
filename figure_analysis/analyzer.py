@@ -7,8 +7,15 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from figure_analysis.analysis_settings import AnalysisSettings
+from figure_analysis.compact import (
+    COMPACT_SYSTEM_PROMPT,
+    build_compact_user_prompt,
+    compact_json_schema,
+    expand_compact,
+)
 from figure_analysis.config import Config
-from figure_analysis.openai_client import OpenAIVisionClient
+from figure_analysis.openai_client import OpenAIVisionClient, RequestOptions
 from figure_analysis.prompts import (
     PAPER_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
@@ -246,6 +253,65 @@ def analysis_to_dataset_dict(result: FigureAnalysisResult) -> dict[str, Any] | N
     }
 
 
+def _client_tokens(client) -> tuple[int, int]:
+    return (
+        int(getattr(client, "prompt_tokens", 0) or 0),
+        int(getattr(client, "completion_tokens", 0) or 0),
+    )
+
+
+def build_analysis_request(
+    settings: AnalysisSettings,
+    *,
+    caption: Optional[str] = None,
+    text: Optional[str] = None,
+    figure_number: Optional[int] = None,
+) -> dict[str, Any]:
+    """Assemble system/user prompt, request options and parser for one mode.
+
+    Returns ``options=None`` / ``parse=None`` when the request is exactly the
+    historical baseline request (so the call is unchanged byte-for-byte).
+    """
+    if settings.mode == "compact":
+        options = RequestOptions(
+            stage="analyze",
+            max_tokens=settings.max_tokens,
+            max_tokens_ceiling=settings.max_tokens_ceiling,
+            response_format=settings.response_format,
+            json_schema=(
+                compact_json_schema() if settings.response_format == "json_schema" else None
+            ),
+            embed_schema_in_prompt=False,
+            image_max_side=settings.image_max_side,
+            trim_whitespace=settings.trim_whitespace,
+            stream=settings.stream,
+        )
+        return {
+            "system": COMPACT_SYSTEM_PROMPT,
+            "prompt": build_compact_user_prompt(
+                caption=caption, text=text, figure_number=figure_number
+            ),
+            "options": options,
+            "parse": expand_compact,
+        }
+
+    options = RequestOptions(
+        stage="analyze",
+        max_tokens=settings.max_tokens,
+        max_tokens_ceiling=settings.max_tokens_ceiling,
+        response_format=settings.response_format,
+        image_max_side=settings.image_max_side,
+        trim_whitespace=settings.trim_whitespace,
+        stream=settings.stream,
+    )
+    return {
+        "system": SYSTEM_PROMPT,
+        "prompt": build_user_prompt(caption=caption, text=text, figure_number=figure_number),
+        "options": None if options == RequestOptions() else options,
+        "parse": None,
+    }
+
+
 def analyze_figure_image(
     image_path: Path | str,
     *,
@@ -257,6 +323,7 @@ def analyze_figure_image(
     text: Optional[str] = None,
     figure_number: Optional[int] = None,
     metrics=None,
+    settings: AnalysisSettings | None = None,
 ) -> FigureAnalysisResult:
     """Run one multimodal XRD gate + metadata extraction on a cropped figure."""
     path = Path(image_path)
@@ -269,33 +336,43 @@ def analyze_figure_image(
         cfg = config or getattr(client, "config", None)
 
     key = cache_key or f"figure_analysis/{path.stem}"
-    prompt = build_user_prompt(
-        caption=caption,
-        text=text,
-        figure_number=figure_number,
+    settings = settings or AnalysisSettings.resolve()
+    request = build_analysis_request(
+        settings, caption=caption, text=text, figure_number=figure_number
     )
 
     t0 = time.time()
     api_before = int(getattr(client, "api_calls", 0) or 0)
     cache_before = int(getattr(client, "cache_hits", 0) or 0)
-    logger.info("Analyzing figure (XRD gate): %s", path)
-    payload = client.analyze_structured(
-        prompt=prompt,
+    tok_before = _client_tokens(client)
+    logger.info("Analyzing figure (XRD gate, mode=%s): %s", settings.mode, path)
+    call_kwargs = dict(
+        prompt=request["prompt"],
         schema_model=FigureAnalysisPayload,
         images=[path],
         cache_key=key,
         cache_name=ANALYSIS_CACHE_NAME,
-        system=SYSTEM_PROMPT,
+        system=request["system"],
     )
+    if request["options"] is not None:
+        # Only pass the new keywords when they differ from baseline so that
+        # duck-typed clients (tests, mocks) with the old signature keep working.
+        call_kwargs["options"] = request["options"]
+    if request["parse"] is not None:
+        call_kwargs["parse"] = request["parse"]
+    payload = client.analyze_structured(**call_kwargs)
     elapsed = time.time() - t0
     api_delta = max(0, int(getattr(client, "api_calls", 0) or 0) - api_before)
     cache_delta = max(0, int(getattr(client, "cache_hits", 0) or 0) - cache_before)
     if metrics is not None:
+        tok_after = _client_tokens(client)
         metrics.add_stage(
             "analyze",
             seconds=elapsed,
             api_calls=api_delta,
             cache_hits=cache_delta,
+            prompt_tokens=tok_after[0] - tok_before[0],
+            completion_tokens=tok_after[1] - tok_before[1],
         )
     logger.debug(
         "Figure analysis finished in %.2fs (model=%s is_xrd=%s)",

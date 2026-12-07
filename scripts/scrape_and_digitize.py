@@ -46,13 +46,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
-import re
 import shutil
 import sys
 import tempfile
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -65,17 +61,10 @@ for path in (str(ROOT), str(LEGACY), str(SCRIPTS)):
 
 from digitize_figure import digitize_one_figure, figure_id_from_stem  # noqa: E402
 from figure_analysis import analyze_figure_image  # noqa: E402
-from figure_analysis.caption_hints import caption_xrd_hint  # noqa: E402
 from figure_analysis.config import (  # noqa: E402
     env_flag,
     resolve_analysis_model,
     resolve_triage_model,
-)
-from figure_analysis.enrich_resume import (  # noqa: E402
-    ENRICHMENT_META_KEY,
-    build_enrichment_meta,
-    can_resume_enrichment,
-    image_file_sha256,
 )
 from figure_analysis.image_util import resolve_classify_max_side  # noqa: E402
 from figure_analysis.metrics import PipelineMetrics  # noqa: E402
@@ -88,8 +77,32 @@ from figure_triage import (  # noqa: E402
     triage_figure_image,
 )
 
-DEFAULT_ENRICH_WORKERS = 4
-from pdf_parser import (  # noqa: E402
+from figure_analysis.analysis_settings import AnalysisSettings  # noqa: E402
+from figure_analysis.enrichment import (  # noqa: E402
+    DEFAULT_ENRICH_WORKERS,
+    enrich_paper,
+)
+from figure_analysis.enrichment import (  # noqa: E402,F401 - legacy name
+    resolve_enrich_workers as _resolve_enrich_workers,
+)
+from figure_analysis.paper_layout import (  # noqa: E402,F401 - re-exported for callers/tests
+    EXTRACTED_FIGURES_DIR,
+    NON_XRD_FIGURES_DIR,
+    XRD_FIGURES_DIR,
+    _figure_number_from_stem,
+    _stem_is_exact_figure,
+    collect_figure_pngs,
+    figure_analysis_json_path,
+    filter_figure_analysis_to_existing_images,
+    find_figure_image_for_number,
+    load_figure_analysis_payload,
+    move_crop_to_non_xrd_figures,
+    paper_figures_dir,
+    recover_orphan_figure_images,
+    rename_figures_dir_to_xrd_figures,
+    resolve_figure_image_path,
+)
+from pdf_parser import (  # noqa: E402,F401
     collect_pdf_paths,
     figure_entries_from_analysis_payload,
     parse_pdf,
@@ -108,130 +121,6 @@ BENCHMARK_XRD_DIR = "xrd"
 BENCHMARK_NOT_XRD_DIR = "not_xrd"
 BENCHMARK_MANIFEST_NAME = "benchmark_manifest.json"
 
-# parse_pdf extracts flat crops into ``figures/``; enrichment renames that
-# folder to ``xrd_figures/`` and moves non-XRD crops into ``non_xrd_figures/``.
-EXTRACTED_FIGURES_DIR = "figures"
-XRD_FIGURES_DIR = "xrd_figures"
-NON_XRD_FIGURES_DIR = "non_xrd_figures"
-
-
-def paper_figures_dir(paper_dir: Path) -> Path:
-    """Prefer ``xrd_figures/`` (post-enrichment), else ``figures/`` (fresh extract)."""
-    xrd_dir = paper_dir / XRD_FIGURES_DIR
-    if xrd_dir.is_dir():
-        return xrd_dir
-    return paper_dir / EXTRACTED_FIGURES_DIR
-
-
-def move_crop_to_non_xrd_figures(paper_dir: Path, image_path: Path) -> Path | None:
-    """
-    Move a non-XRD crop into ``non_xrd_figures/<name>.png``.
-
-    Also removes an empty staged parent directory when the crop lived under
-    ``figures/<id>/<id>.png`` (or ``xrd_figures/...``).
-    """
-    if not image_path.is_file():
-        return None
-    dest_dir = paper_dir / NON_XRD_FIGURES_DIR
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / image_path.name
-    try:
-        if image_path.resolve() != dest.resolve():
-            if dest.exists():
-                dest.unlink()
-            shutil.move(str(image_path), str(dest))
-        parent = image_path.parent
-        figures_roots = {
-            (paper_dir / EXTRACTED_FIGURES_DIR).resolve(),
-            (paper_dir / XRD_FIGURES_DIR).resolve(),
-        }
-        if (
-            parent.resolve() not in figures_roots
-            and parent.is_dir()
-            and not any(parent.iterdir())
-        ):
-            parent.rmdir()
-        return dest
-    except OSError as exc:
-        LOGGER.warning("Failed to move non-XRD crop %s: %s", image_path, exc)
-        return None
-
-
-def rename_figures_dir_to_xrd_figures(paper_dir: Path) -> Path | None:
-    """
-    Rename ``figures/`` → ``xrd_figures/`` and rewrite ``figure_path`` values.
-
-    No-op when ``figures/`` is already gone (e.g. enrichment re-run).
-    """
-    paper_dir = paper_dir.resolve()
-    extracted = paper_dir / EXTRACTED_FIGURES_DIR
-    xrd_dir = paper_dir / XRD_FIGURES_DIR
-    if not extracted.is_dir():
-        return xrd_dir if xrd_dir.is_dir() else None
-    if xrd_dir.exists():
-        LOGGER.warning(
-            "Both %s/ and %s/ exist under %s; leaving %s/ in place",
-            EXTRACTED_FIGURES_DIR,
-            XRD_FIGURES_DIR,
-            paper_dir.name,
-            EXTRACTED_FIGURES_DIR,
-        )
-        return extracted
-    extracted.rename(xrd_dir)
-    LOGGER.info("Renamed %s/ → %s/ under %s", EXTRACTED_FIGURES_DIR, XRD_FIGURES_DIR, paper_dir.name)
-
-    json_path = figure_analysis_json_path(paper_dir)
-    if json_path is None:
-        return xrd_dir
-    try:
-        payload = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return xrd_dir
-
-    figures = figure_entries_from_analysis_payload(payload)
-    if not figures:
-        return xrd_dir
-
-    old_prefix = str((paper_dir / EXTRACTED_FIGURES_DIR).resolve())
-    new_prefix = str(xrd_dir.resolve())
-    changed = False
-    for entry in figures:
-        raw = str(entry.get("figure_path") or "")
-        if not raw:
-            continue
-        try:
-            resolved = str(Path(raw).resolve())
-        except OSError:
-            resolved = raw
-        if resolved.startswith(old_prefix):
-            entry["figure_path"] = new_prefix + resolved[len(old_prefix) :]
-            changed = True
-        elif f"/{EXTRACTED_FIGURES_DIR}/" in raw.replace("\\", "/"):
-            entry["figure_path"] = raw.replace(
-                f"/{EXTRACTED_FIGURES_DIR}/", f"/{XRD_FIGURES_DIR}/"
-            ).replace(
-                f"\\{EXTRACTED_FIGURES_DIR}\\", f"\\{XRD_FIGURES_DIR}\\"
-            )
-            changed = True
-
-    if not changed:
-        return xrd_dir
-
-    if isinstance(payload, dict):
-        payload["figures"] = figures
-        out_payload: Any = payload
-    else:
-        out_payload = {
-            "title": None,
-            "doi": None,
-            "authors": [],
-            "figures": figures,
-        }
-    json_path.write_text(
-        json.dumps(out_payload, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    return xrd_dir
 
 
 def paper_output_dir(output_root: Path, pdf_path: Path) -> Path:
@@ -276,238 +165,6 @@ def copy_figure_to_benchmark_bucket(
     return dest
 
 
-def collect_figure_pngs(figures_dir: Path) -> list[Path]:
-    """Sorted source PNGs directly under a flat figures directory."""
-    if not figures_dir.is_dir():
-        return []
-    return sorted(
-        p
-        for p in figures_dir.glob("*.png")
-        if p.is_file() and not p.stem.lower().endswith(("_clean", "_digitized"))
-    )
-
-
-def figure_analysis_json_path(paper_dir: Path) -> Path | None:
-    """Prefer ``<paper_dir.name>.figure_analysis.json``, else first match."""
-    preferred = paper_dir / f"{paper_dir.name}.figure_analysis.json"
-    if preferred.is_file():
-        return preferred
-    candidates = sorted(paper_dir.glob("*.figure_analysis.json"))
-    return candidates[0] if candidates else None
-
-
-def resolve_figure_image_path(paper_dir: Path, figure_path: str | Path) -> Path | None:
-    """Resolve a figure_analysis.json ``figure_path`` to an existing image file."""
-    raw = str(figure_path or "").strip()
-    if not raw:
-        return None
-    path = Path(raw)
-    candidates: list[Path] = []
-    if path.is_absolute():
-        candidates.append(path)
-    else:
-        candidates.append(paper_dir / path)
-        candidates.append(Path(path))
-    # GROBID may store a basename or figures/<name>.png (or xrd_figures/).
-    candidates.append(paper_dir / EXTRACTED_FIGURES_DIR / path.name)
-    candidates.append(paper_dir / XRD_FIGURES_DIR / path.name)
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    return None
-
-
-def _figure_number_from_stem(stem: str) -> int | None:
-    """Primary figure number from stems like ``fig_1`` / ``fig_1_2`` / ``figure_3``."""
-    return primary_figure_number_from_stem(stem)
-
-
-def _stem_is_exact_figure(stem: str, figure_number: int) -> bool:
-    """True when stem is exactly ``fig_N`` / ``ed_fig_N`` / ``supp_fig_N``."""
-    return bool(
-        re.match(
-            rf"^(?:(?:ed|supp)[_-]?)?fig(?:ure)?_?{figure_number}$",
-            stem.strip(),
-            flags=re.IGNORECASE,
-        )
-    )
-
-
-def find_figure_image_for_number(paper_dir: Path, figure_number: int) -> Path | None:
-    """
-    Locate a crop for ``figure_number``.
-
-    Prefers exact ``fig_N.png`` over suffixed extracts like ``fig_N_2.png``.
-    Returns None when multiple suffixed candidates match and none is exact,
-    to avoid wrong caption/image associations.
-    """
-    figures_dir = paper_figures_dir(paper_dir)
-    if not figures_dir.is_dir():
-        return None
-
-    # Prefer flat extract, then staged digitize layout.
-    candidates = [
-        figures_dir / f"fig_{figure_number}.png",
-        figures_dir / f"figure_{figure_number}.png",
-        figures_dir / f"fig_{figure_number}" / f"fig_{figure_number}.png",
-        figures_dir / f"figure_{figure_number}" / f"figure_{figure_number}.png",
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-
-    exact: list[Path] = []
-    partial: list[Path] = []
-    for png in collect_figure_pngs(figures_dir):
-        if _figure_number_from_stem(png.stem) != figure_number:
-            continue
-        if _stem_is_exact_figure(png.stem, figure_number):
-            exact.append(png)
-        else:
-            partial.append(png)
-    for child in sorted(figures_dir.iterdir()):
-        if not child.is_dir():
-            continue
-        staged = child / f"{child.name}.png"
-        if not staged.is_file():
-            continue
-        if _figure_number_from_stem(child.name) != figure_number:
-            continue
-        if _stem_is_exact_figure(child.name, figure_number):
-            exact.append(staged)
-        else:
-            partial.append(staged)
-
-    if exact:
-        return exact[0].resolve()
-    if len(partial) == 1:
-        return partial[0].resolve()
-    return None
-
-
-def filter_figure_analysis_to_existing_images(
-    paper_dir: Path,
-    payload: list[Any],
-) -> list[dict[str, Any]]:
-    """
-    Keep figure_analysis entries that have a real crop under ``figures/`` or
-    ``xrd_figures/``.
-
-    Association order:
-      1. explicit ``figure_path`` / ``figure_id`` metadata
-      2. unambiguous figure-number fallback (exact ``fig_N`` preferred)
-
-    Text-only references with no image are dropped here; orphan crops on disk
-    are recovered separately by ``recover_orphan_figure_images``.
-    """
-    kept: list[dict[str, Any]] = []
-    dropped: list[int | str] = []
-    claimed_paths: set[Path] = set()
-    figures_dir = paper_figures_dir(paper_dir)
-
-    for entry in payload:
-        if not isinstance(entry, dict):
-            continue
-
-        figure_number: int | None
-        try:
-            figure_number = (
-                int(entry["figure"]) if entry.get("figure") is not None else None
-            )
-        except (TypeError, ValueError):
-            figure_number = None
-
-        image_path = resolve_figure_image_path(paper_dir, entry.get("figure_path", ""))
-
-        if image_path is None:
-            figure_id = str(entry.get("figure_id") or "").strip()
-            if figure_id:
-                by_id = figures_dir / f"{figure_id}.png"
-                if by_id.is_file():
-                    image_path = by_id.resolve()
-                else:
-                    staged = figures_dir / figure_id / f"{figure_id}.png"
-                    if staged.is_file():
-                        image_path = staged.resolve()
-
-        if image_path is None and figure_number is not None:
-            # Only use number fallback when this path is not already claimed.
-            candidate = find_figure_image_for_number(paper_dir, figure_number)
-            if candidate is not None and candidate not in claimed_paths:
-                image_path = candidate
-
-        if image_path is None:
-            dropped.append(entry.get("figure_id") or entry.get("figure") or "?")
-            continue
-
-        entry = dict(entry)
-        entry["figure_path"] = str(image_path)
-        if not entry.get("figure_id"):
-            entry["figure_id"] = image_path.stem
-        claimed_paths.add(image_path.resolve())
-        kept.append(entry)
-
-    if dropped:
-        LOGGER.info(
-            "Dropped %d figure_analysis entries with no image in figures/: %s",
-            len(dropped),
-            ", ".join(str(x) for x in dropped),
-        )
-    return kept
-
-
-def recover_orphan_figure_images(
-    paper_dir: Path,
-    figures: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """
-    Attach on-disk crops that are missing from the figures JSON as unresolved entries.
-
-    Ensures successfully extracted PNGs are never silently omitted from enrichment.
-    """
-    paper_dir = paper_dir.resolve()
-    figures_dir = paper_figures_dir(paper_dir)
-    if not figures_dir.is_dir():
-        return figures
-
-    claimed: set[Path] = set()
-    for entry in figures:
-        resolved = resolve_figure_image_path(paper_dir, entry.get("figure_path", ""))
-        if resolved is not None:
-            claimed.add(resolved.resolve())
-
-    recovered: list[dict[str, Any]] = []
-    for png in collect_figure_pngs(figures_dir):
-        resolved = png.resolve()
-        if resolved in claimed:
-            continue
-        figure_number = primary_figure_number_from_stem(png.stem)
-        recovered.append(
-            {
-                "figure": figure_number,
-                "figure_id": png.stem,
-                "figure_path": str(resolved),
-                "caption": "",
-                "text": "",
-                "association_status": "unresolved",
-                "association_note": (
-                    "Extracted image had no matching figure_analysis metadata; "
-                    "recovered for XRD classification/analysis."
-                ),
-            }
-        )
-        claimed.add(resolved)
-        LOGGER.info("Recovered orphan figure image %s", png.name)
-
-    if recovered:
-        LOGGER.info(
-            "Recovered %d orphan figure image(s) under %s",
-            len(recovered),
-            figures_dir,
-        )
-    return list(figures) + recovered
-
-
 def _vision_analysis_client(*, model: str | None = None):
     """Shared OpenAI vision client for figure metadata analysis (gpt-4.1 by default)."""
     from figure_analysis.config import Config
@@ -520,16 +177,45 @@ def _vision_analysis_client(*, model: str | None = None):
     return OpenAIVisionClient(cfg)
 
 
-def load_figure_analysis_payload(paper_dir: Path) -> dict[str, Any] | None:
-    """Load ``*.figure_analysis.json`` as a dict, or None if missing/invalid."""
-    json_path = figure_analysis_json_path(paper_dir)
-    if json_path is None:
-        return None
-    try:
-        payload = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
+def enrich_figure_analysis_json(
+    paper_dir: Path,
+    *,
+    model: str | None = None,
+    analysis_model: str | None = None,
+    triage_model: str | None = None,
+    client: Any | None = None,
+    run_paper_analysis: bool | None = None,
+    http_post: Any | None = None,
+    overwrite: bool = False,
+    workers: int | None = None,
+    classify_max_side: int | None = None,
+    metrics: PipelineMetrics | None = None,
+    settings: AnalysisSettings | None = None,
+) -> Path | None:
+    """Two-tier vision enrichment (see :func:`figure_analysis.enrichment.enrich_paper`).
+
+    Classify / analyze functions are looked up from this module at call time
+    so callers (and tests) can patch ``classify_xrd_figure_image`` /
+    ``analyze_figure_image`` here.
+    """
+    return enrich_paper(
+        paper_dir,
+        classify_fn=classify_xrd_figure_image,
+        analyze_fn=analyze_figure_image,
+        client_factory=lambda name: _vision_analysis_client(model=name),
+        model=model,
+        analysis_model=analysis_model,
+        triage_model=triage_model,
+        client=client,
+        run_paper_analysis=run_paper_analysis,
+        http_post=http_post,
+        overwrite=overwrite,
+        workers=workers,
+        classify_max_side=classify_max_side,
+        metrics=metrics,
+        settings=settings,
+    )
+
 
 
 def lookup_stored_xrd_classification(
@@ -574,403 +260,6 @@ def lookup_stored_xrd_classification(
         if stored is not None:
             return stored
     return None
-
-
-def _resolve_enrich_workers(workers: int | None = None) -> int:
-    if workers is not None:
-        return max(1, int(workers))
-    raw = os.environ.get("XRD_ENRICH_WORKERS")
-    if raw and raw.strip().isdigit():
-        return max(1, int(raw.strip()))
-    # Single shared GPU (e.g. local Qwen): keep enrichment serial by default.
-    try:
-        from figure_analysis.llm_backend import resolve_backend
-
-        if resolve_backend() == "qwen":
-            return 1
-    except Exception:
-        pass
-    return DEFAULT_ENRICH_WORKERS
-
-
-def _write_enrichment_checkpoint(
-    json_path: Path,
-    *,
-    base_payload: dict[str, Any],
-    figures_total: int,
-    slot_results: list[dict[str, Any] | None],
-    lock: threading.Lock,
-) -> None:
-    """Persist partial enrichment so interrupted runs can resume safely."""
-    with lock:
-        kept: list[dict[str, Any]] = []
-        for item in slot_results:
-            if item is None:
-                continue
-            if item.get("_omit"):
-                continue
-            kept.append({k: v for k, v in item.items() if not str(k).startswith("_")})
-        out_payload = {
-            "title": base_payload.get("title"),
-            "doi": base_payload.get("doi"),
-            "authors": base_payload.get("authors") or [],
-            "figures_total": figures_total,
-            "xrd_figures": sum(1 for e in kept if e.get("is_xrd")),
-            "figures": kept,
-            "enrichment_incomplete": True,
-        }
-        tmp = json_path.with_suffix(json_path.suffix + ".tmp")
-        tmp.write_text(
-            json.dumps(out_payload, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        tmp.replace(json_path)
-
-
-def enrich_figure_analysis_json(
-    paper_dir: Path,
-    *,
-    model: str | None = None,
-    analysis_model: str | None = None,
-    triage_model: str | None = None,
-    client: Any | None = None,
-    run_paper_analysis: bool | None = None,
-    http_post: Any | None = None,
-    overwrite: bool = False,
-    workers: int | None = None,
-    classify_max_side: int | None = None,
-    metrics: PipelineMetrics | None = None,
-) -> Path | None:
-    """
-    Two-tier vision enrichment: mini classify → full analysis on XRD/uncertain.
-
-    Figures are processed with a bounded thread pool (default 4). File moves of
-    non-XRD crops are deferred until after API work so interrupted runs leave
-    images findable for resume. Completed XRD entries store ``enrichment_meta``
-    (image hash + model/prompt/schema versions) for skip-on-resume.
-    """
-    from figure_analysis.analyzer import analysis_to_dataset_dict
-
-    paper_dir = paper_dir.resolve()
-    json_path = figure_analysis_json_path(paper_dir)
-    if json_path is None:
-        LOGGER.warning("No figure_analysis.json under %s; skipping enrichment", paper_dir)
-        return None
-
-    try:
-        payload = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        LOGGER.error("Failed to read %s: %s", json_path, exc)
-        return None
-
-    figures = figure_entries_from_analysis_payload(payload)
-    if not isinstance(payload, (list, dict)):
-        LOGGER.error("Unexpected figure_analysis.json shape in %s", json_path)
-        return None
-    base_payload = payload if isinstance(payload, dict) else {}
-
-    figures = filter_figure_analysis_to_existing_images(paper_dir, figures)
-    figures = recover_orphan_figure_images(paper_dir, figures)
-    figures_total = len(figures)
-
-    analysis_model_name = resolve_analysis_model(analysis_model or model)
-    triage_model_name = resolve_triage_model(triage_model)
-    worker_count = _resolve_enrich_workers(workers)
-    max_side = resolve_classify_max_side(classify_max_side)
-    do_paper = (
-        bool(run_paper_analysis)
-        if run_paper_analysis is not None
-        else env_flag("XRD_RUN_PAPER_ANALYSIS", False)
-    )
-
-    vision_client = client
-    client_lock = threading.Lock()
-    checkpoint_lock = threading.Lock()
-    rate_limiter = threading.Semaphore(worker_count)
-    paper_cache_prefix = re.sub(r"[^\w.-]+", "_", paper_dir.name).strip("_") or "paper"
-
-    stats = metrics or PipelineMetrics()
-    stats.classify_model = triage_model_name
-    stats.analysis_model = analysis_model_name
-    stats.workers = worker_count
-    stats.overwrite = overwrite
-    stats.downscale_classify_max_side = max_side
-
-    # Deferred non-XRD moves: (image_path,) collected during parallel work.
-    gated_paths: list[Path] = []
-    gated_lock = threading.Lock()
-    slot_results: list[dict[str, Any] | None] = [None] * figures_total
-
-    def _ensure_client():
-        nonlocal vision_client
-        if vision_client is not None:
-            return vision_client
-        with client_lock:
-            if vision_client is None:
-                vision_client = _vision_analysis_client(model=analysis_model_name)
-            return vision_client
-
-    def _process_one(index: int, raw_entry: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        entry = dict(raw_entry)
-        entry.pop("xrd_classification", None)
-        entry.pop("classification_error", None)
-        image_path = resolve_figure_image_path(paper_dir, entry.get("figure_path", ""))
-        if image_path is None:
-            stats.bump("missing")
-            entry["is_xrd"] = False
-            entry["analysis"] = None
-            entry["association_status"] = entry.get("association_status") or "missing_image"
-            entry["association_note"] = (
-                entry.get("association_note")
-                or "figure_path did not resolve to an on-disk crop during enrichment."
-            )
-            LOGGER.warning(
-                "Missing image for figure entry %s (%s); kept unresolved stub",
-                entry.get("figure_id") or entry.get("figure"),
-                entry.get("figure_path"),
-            )
-            return index, entry
-
-        entry["figure_path"] = str(image_path)
-        if not entry.get("figure_id"):
-            entry["figure_id"] = image_path.stem
-
-        caption = str(entry.get("caption") or "") or None
-        hint = caption_xrd_hint(caption)
-        if hint == "likely_xrd":
-            stats.bump("caption_hint_likely_xrd")
-        elif hint == "likely_non_xrd":
-            stats.bump("caption_hint_likely_non_xrd")
-        else:
-            stats.bump("caption_hint_unknown")
-
-        if can_resume_enrichment(
-            entry,
-            image_path=image_path,
-            classify_model=triage_model_name,
-            analysis_model=analysis_model_name,
-            overwrite=overwrite,
-        ):
-            stats.bump("skipped_resume")
-            LOGGER.info(
-                "Resume skip for %s (enrichment_meta match)",
-                entry.get("figure_id") or image_path.name,
-            )
-            return index, entry
-
-        figure_number: int | None
-        try:
-            figure_number = (
-                int(entry["figure"]) if entry.get("figure") is not None else None
-            )
-        except (TypeError, ValueError):
-            figure_number = None
-
-        with rate_limiter:
-            try:
-                xrd_cls = classify_xrd_figure_image(
-                    image_path,
-                    caption=caption,
-                    model=triage_model_name,
-                    http_post=http_post,
-                    max_side=max_side,
-                    metrics=stats,
-                )
-            except Exception as exc:
-                LOGGER.exception(
-                    "XRD classification failed for %s; enriching anyway", image_path
-                )
-                xrd_cls = XrdClassifyResult(
-                    is_xrd=True,
-                    confidence="low",
-                    reason=f"classify_failed:{exc}",
-                )
-
-            if not xrd_cls.needs_full_analysis:
-                stats.bump("gated_not_xrd")
-                with gated_lock:
-                    gated_paths.append(image_path)
-                LOGGER.info(
-                    "Figure %s (%s) gated as non-XRD (mini classify; caption_hint=%s)",
-                    entry.get("figure_id") or entry.get("figure"),
-                    image_path.name,
-                    hint,
-                )
-                return index, {"_omit": True, "figure_id": entry.get("figure_id")}
-
-            local_client = _ensure_client()
-            try:
-                result = analyze_figure_image(
-                    image_path,
-                    client=local_client,
-                    cache_key=(
-                        f"figure_analysis/{paper_cache_prefix}/{image_path.stem}"
-                    ),
-                    caption=caption,
-                    text=str(entry.get("text") or "") or None,
-                    figure_number=figure_number,
-                    metrics=stats,
-                )
-
-                if not result.is_xrd:
-                    stats.bump("analyzed_not_xrd")
-                    with gated_lock:
-                        gated_paths.append(image_path)
-                    LOGGER.info(
-                        "Figure %s (%s) classified as non-XRD after full analysis",
-                        entry.get("figure_id") or entry.get("figure"),
-                        image_path.name,
-                    )
-                    return index, {"_omit": True, "figure_id": entry.get("figure_id")}
-
-                entry["is_xrd"] = True
-                entry["analysis"] = analysis_to_dataset_dict(result)
-                entry.pop("analysis_error", None)
-                try:
-                    image_hash = image_file_sha256(image_path)
-                except OSError:
-                    image_hash = ""
-                entry[ENRICHMENT_META_KEY] = build_enrichment_meta(
-                    image_hash=image_hash,
-                    classify_model=triage_model_name,
-                    analysis_model=analysis_model_name,
-                )
-                if entry.get("association_status") == "unresolved":
-                    entry["association_status"] = "recovered"
-                stats.bump("analyzed_xrd")
-                LOGGER.info(
-                    "Analyzed XRD figure %s (%s)",
-                    entry.get("figure_id") or entry.get("figure"),
-                    image_path.name,
-                )
-                return index, entry
-            except FileNotFoundError as exc:
-                stats.bump("missing")
-                entry["is_xrd"] = False
-                entry["analysis"] = None
-                entry["association_status"] = "missing_image"
-                entry["association_note"] = str(exc)
-                LOGGER.warning("Image disappeared during enrichment: %s", image_path)
-                return index, entry
-            except Exception as exc:
-                LOGGER.exception("Vision analysis failed for %s", image_path)
-                entry["is_xrd"] = False
-                entry["analysis"] = None
-                entry["analysis_error"] = str(exc)
-                entry["association_status"] = "analysis_failed"
-                entry["association_note"] = (
-                    "Vision analysis failed; crop preserved for retry."
-                )
-                stats.bump("failed")
-                if image_path.is_file():
-                    return index, entry
-                return index, {"_omit": True, "figure_id": entry.get("figure_id")}
-
-    LOGGER.info(
-        "Enriching %s figures with %d workers (overwrite=%s max_side=%s)",
-        figures_total,
-        worker_count,
-        overwrite,
-        max_side,
-    )
-
-    if figures_total == 0:
-        kept_figures: list[dict[str, Any]] = []
-    elif worker_count == 1:
-        for idx, fig in enumerate(figures):
-            i, result = _process_one(idx, fig)
-            slot_results[i] = result
-            _write_enrichment_checkpoint(
-                json_path,
-                base_payload=base_payload,
-                figures_total=figures_total,
-                slot_results=slot_results,
-                lock=checkpoint_lock,
-            )
-    else:
-        with ThreadPoolExecutor(max_workers=worker_count) as pool:
-            futures = {
-                pool.submit(_process_one, idx, fig): idx
-                for idx, fig in enumerate(figures)
-            }
-            for fut in as_completed(futures):
-                i, result = fut.result()
-                slot_results[i] = result
-                _write_enrichment_checkpoint(
-                    json_path,
-                    base_payload=base_payload,
-                    figures_total=figures_total,
-                    slot_results=slot_results,
-                    lock=checkpoint_lock,
-                )
-
-    # Deterministic output order matching the input figure list.
-    kept_figures = []
-    for item in slot_results:
-        if item is None or item.get("_omit"):
-            continue
-        kept_figures.append(
-            {k: v for k, v in item.items() if not str(k).startswith("_")}
-        )
-
-    # Move gated non-XRD crops after API work (interrupt-safe).
-    for gated in gated_paths:
-        move_crop_to_non_xrd_figures(paper_dir, gated)
-
-    xrd_figures = sum(1 for entry in kept_figures if entry.get("is_xrd"))
-    out_payload = {
-        "title": base_payload.get("title"),
-        "doi": base_payload.get("doi"),
-        "authors": base_payload.get("authors") or [],
-        "figures_total": figures_total,
-        "xrd_figures": xrd_figures,
-        "figures": kept_figures,
-    }
-
-    if do_paper:
-        try:
-            from figure_analysis.analyzer import analyze_paper
-
-            local_client = _ensure_client()
-            paper_result = analyze_paper(
-                out_payload,
-                client=local_client,
-                cache_key=f"figure_analysis/{paper_cache_prefix}/paper",
-                metrics=stats,
-            )
-            out_payload["paper_analysis"] = paper_result.model_dump(mode="json")
-            LOGGER.info("Added paper_analysis to %s", json_path.name)
-        except Exception:
-            LOGGER.exception(
-                "Paper-level analysis failed for %s; preserving figure analyses",
-                paper_dir.name,
-            )
-
-    json_path.write_text(
-        json.dumps(out_payload, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    rename_figures_dir_to_xrd_figures(paper_dir)
-    metrics_path = paper_dir / "enrichment_metrics.json"
-    stats.write_json(metrics_path)
-    stats.log_summary(LOGGER)
-    LOGGER.info(
-        "Enriched %s (figures_total=%d xrd_figures=%d resume_skip=%d "
-        "gated_not_xrd=%d analyzed_xrd=%d analyzed_not_xrd=%d missing=%d "
-        "failed=%d paper_analysis=%s workers=%d)",
-        json_path.name,
-        figures_total,
-        xrd_figures,
-        stats.skipped_resume,
-        stats.gated_not_xrd,
-        stats.analyzed_xrd,
-        stats.analyzed_not_xrd,
-        stats.missing,
-        stats.failed,
-        do_paper,
-        worker_count,
-    )
-    return json_path
 
 
 def rewrite_figure_paths_after_staging(paper_dir: Path) -> None:
