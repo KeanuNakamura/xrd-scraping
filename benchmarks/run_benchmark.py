@@ -326,6 +326,30 @@ def agreement_vs_baseline(all_rows: list[dict], reference_config: str = "baselin
     return out
 
 
+def trial_self_agreement(all_rows: list[dict]) -> list[dict]:
+    """Noise floor: each later cold trial vs trial 0 of the same config/concurrency."""
+    out: list[dict] = []
+    keys = sorted({(r["config"], r["concurrency"]) for r in all_rows})
+    for cfg, conc in keys:
+        rows = [r for r in all_rows if r["config"] == cfg and r["concurrency"] == conc
+                and r.get("cache") == "cold" and r["ok"]]
+        ref = {r["case_id"]: r for r in rows if r["trial"] == 0}
+        for trial in sorted({r["trial"] for r in rows} - {0}):
+            f1s, agree, n = [], 0, 0
+            for r in rows:
+                if r["trial"] != trial or r["case_id"] not in ref:
+                    continue
+                a = scoring.agreement(r["analysis"], ref[r["case_id"]]["analysis"])
+                n += 1
+                agree += int(a["is_xrd_agree"])
+                if a.get("peak_agreement", {}).get("f1") is not None:
+                    f1s.append(a["peak_agreement"]["f1"])
+            out.append({"config": cfg, "concurrency": conc, "trial": trial, "figures": n,
+                        "is_xrd_agree": agree,
+                        "peak_f1_mean": statistics.mean(f1s) if f1s else None})
+    return out
+
+
 def _fmt(v: Any, nd: int = 1) -> str:
     if v is None:
         return "–"
@@ -334,7 +358,8 @@ def _fmt(v: Any, nd: int = 1) -> str:
     return str(v)
 
 
-def write_summary_md(path: Path, env: dict, runs: list[dict], agree: dict) -> None:
+def write_summary_md(path: Path, env: dict, runs: list[dict], agree: dict,
+                     self_agree: list[dict] | None = None) -> None:
     sim = env.get("simulated")
     lines = [
         "# Detailed-analysis benchmark summary",
@@ -385,6 +410,13 @@ def write_summary_md(path: Path, env: dict, runs: list[dict], agree: dict) -> No
                   "| config | figures | is_xrd agree | mean peak-set F1 vs baseline |", "|---|---|---|---|"]
         for cfg, a in agree.items():
             lines.append(f"| {cfg} | {a['figures']} | {a['is_xrd_agree']} | {_fmt(a.get('peak_f1_mean'), 2)} |")
+    if self_agree:
+        lines += ["", "## Trial-to-trial agreement (noise floor; trial N vs trial 0, cold)", "",
+                  "| config | conc | trial | figures | is_xrd agree | mean peak-set F1 vs trial 0 |",
+                  "|---|---|---|---|---|---|"]
+        for a in self_agree:
+            lines.append(f"| {a['config']} | {a['concurrency']} | {a['trial']} | {a['figures']} | "
+                         f"{a['is_xrd_agree']} | {_fmt(a.get('peak_f1_mean'), 2)} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -485,9 +517,11 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(cache_root, ignore_errors=True)
 
     agree = agreement_vs_baseline(all_rows) if any(e.name == "baseline" for e in experiments) else {}
-    (out / "runs.json").write_text(json.dumps({"runs": runs, "agreement_vs_baseline": agree},
+    self_agree = trial_self_agreement(all_rows)
+    (out / "runs.json").write_text(json.dumps({"runs": runs, "agreement_vs_baseline": agree,
+                                               "trial_self_agreement": self_agree},
                                               indent=2), encoding="utf-8")
-    write_summary_md(out / "summary.md", env, runs, agree)
+    write_summary_md(out / "summary.md", env, runs, agree, self_agree)
     print(f"[bench] wrote {out}")
     return 0
 

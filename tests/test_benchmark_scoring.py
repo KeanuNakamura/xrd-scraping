@@ -75,5 +75,30 @@ class AgreementTests(unittest.TestCase):
         self.assertEqual(a["peak_agreement"]["f1"], 1.0)
 
 
+class TrialSelfAgreementTests(unittest.TestCase):
+    def test_noise_floor_rows(self):
+        from benchmarks.run_benchmark import trial_self_agreement
+
+        a = {"curves": [{"condition": "A", "peak_positions": [30.0, 40.0]}]}
+        b = {"curves": [{"condition": "A", "peak_positions": [30.0]}]}
+        rows = [
+            {"config": "x", "concurrency": 1, "trial": 0, "cache": "cold", "ok": True,
+             "case_id": "c1", "analysis": a},
+            {"config": "x", "concurrency": 1, "trial": 0, "cache": "cold", "ok": True,
+             "case_id": "c2", "analysis": None},
+            {"config": "x", "concurrency": 1, "trial": 1, "cache": "cold", "ok": True,
+             "case_id": "c1", "analysis": b},
+            {"config": "x", "concurrency": 1, "trial": 1, "cache": "cold", "ok": True,
+             "case_id": "c2", "analysis": None},
+            {"config": "x", "concurrency": 1, "trial": 1, "cache": "warm", "ok": True,
+             "case_id": "c1", "analysis": a},
+        ]
+        out = trial_self_agreement(rows)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["figures"], 2)
+        self.assertEqual(out[0]["is_xrd_agree"], 2)
+        self.assertAlmostEqual(out[0]["peak_f1_mean"], 2 / 3, places=3)
+
+
 if __name__ == "__main__":
     unittest.main()
