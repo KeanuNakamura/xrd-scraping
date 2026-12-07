@@ -73,8 +73,9 @@ class GateDecision:
 def resolve_enrich_workers(workers: int | None = None) -> int:
     """Figure-level parallelism within one paper.
 
-    Explicit value > ``XRD_ENRICH_WORKERS`` > backend default (1 for qwen,
-    4 otherwise). All workers still share the process-wide
+    Explicit value > ``XRD_ENRICH_WORKERS`` > backend default (qwen:
+    ``LLM_MAX_CONCURRENCY``, which defaults to 1, so serial as before;
+    otherwise 4). All workers still share the process-wide
     ``LLM_MAX_CONCURRENCY`` semaphore, which is the real inference budget.
     """
     import os
